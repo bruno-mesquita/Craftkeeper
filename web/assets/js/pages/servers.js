@@ -6,13 +6,14 @@ import { api } from '../api.js';
 import { confirmDialog, openDialog } from '../dialog.js';
 import { clearFormError, field, formValues, h, showFormError, toast } from '../dom.js';
 import { bytes, percent } from '../format.js';
+import { icons } from '../icons.js';
 import { serverIcon } from '../icon-manager.js';
 import { addressCopy } from '../server-address.js';
 import { SOURCES, packIcon, pickModpack } from '../modpack-browser.js';
 import { mountModpackManager } from '../modpack-manager.js';
 import { versionFields } from '../version-fields.js';
 import { detectModpack } from '../modpack-zip.js';
-import { ACTIONS, ACTIVE, CREATING_POLL_MS, LOADERS, STATUS, confirmAction, gameVersion, lifecycleActions, limitFields, runAction } from '../server-actions.js';
+import { ACTIONS, ACTIVE, CREATING_POLL_MS, LOADERS, STATUS, confirmAction, lifecycleActions, limitFields, runAction } from '../server-actions.js';
 
 const REFRESH_MS = 3000;
 const EULA_URL = 'https://aka.ms/MinecraftEULA';
@@ -35,7 +36,7 @@ export function mount(root) {
     h('section', { class: 'card overflow-x-auto' },
       h('table', { class: 'w-full text-left' },
         h('thead', { class: 'text-xs text-muted' },
-          h('tr', null, ['Name', 'Status', 'Version', 'Address', 'Limits', 'Usage', h('span', { class: 'sr-only' }, 'Actions')]
+          h('tr', null, ['Name', 'Status', 'Address', 'Limits', 'Usage', h('span', { class: 'sr-only' }, 'Actions')]
             .map((c) => h('th', { class: 'pb-2 pr-4 font-medium', scope: 'col' }, c)))),
         tbody),
       empty));
@@ -84,7 +85,6 @@ export function mount(root) {
     const desc = h('span', { class: 'block max-w-xs truncate text-xs text-muted' });
     const failure = h('span', { class: 'block max-w-xs text-xs text-danger' });
     const status = h('span', { class: 'badge' });
-    const version = h('td', { class: 'py-3 pr-4 whitespace-nowrap' });
     const addr = addressCopy(0);
     const port = h('td', { class: 'py-3 pr-4 whitespace-nowrap' }, addr.el);
     const limits = h('td', { class: 'py-3 pr-4 whitespace-nowrap tabular-nums' });
@@ -94,7 +94,7 @@ export function mount(root) {
       h('td', { class: 'py-3 pr-4' },
         h('div', { class: 'flex items-start gap-3' }, serverIcon(id, 'size-8').el, h('div', null, name, desc, failure))),
       h('td', { class: 'py-3 pr-4' }, status),
-      version, port, limits, use,
+      port, limits, use,
       h('td', { class: 'py-3' }, actions));
     let actionsKey = '';
 
@@ -111,7 +111,6 @@ export function mount(root) {
         const working = busy.get(s.id);
         status.textContent = working ?? st.label;
         status.className = `badge whitespace-nowrap ${working ? 'text-primary border-primary/40' : st.tone}`;
-        version.textContent = gameVersion(s);
         addr.setPort(s.port);
         limits.textContent = `${bytes(s.memory_mb * 1048576)} · ${s.cpu_cores} CPU`;
         const u = usage.get(s.id);
@@ -129,14 +128,18 @@ export function mount(root) {
   }
 
   function actionButtons(s, disabled) {
-    const btn = (label, onclick, cls = 'btn-ghost') =>
-      h('button', { class: `btn ${cls} px-2 py-1`, type: 'button', disabled, onclick, 'aria-label': `${label} ${s.name}` }, label);
-    const list = lifecycleActions(s.status).map((a) => btn(ACTIONS[a].label, async () => {
+    // Icon-only buttons: the label is the accessible name and the tooltip.
+    const btn = (label, icon, onclick, cls = '') =>
+      h('button', {
+        class: `btn btn-ghost p-1.5 ${cls}`, type: 'button', disabled, onclick,
+        'aria-label': `${label} ${s.name}`, title: label, html: icon,
+      });
+    const list = lifecycleActions(s.status).map((a) => btn(ACTIONS[a].label, icons[a], async () => {
       if (await confirmAction(s, a)) act(s, a, ACTIONS[a].busy);
     }));
     // A server being created has nothing to act on yet; a failed one can only be deleted.
-    if (!['unknown', 'creating', 'create_failed'].includes(s.status)) list.push(btn('Edit', () => editDialog(s)));
-    if (!['unknown', 'creating'].includes(s.status)) list.push(btn('Delete', () => deleteServer(s), 'btn-ghost text-danger'));
+    if (!['unknown', 'creating', 'create_failed'].includes(s.status)) list.push(btn('Edit', icons.edit, () => editDialog(s)));
+    if (!['unknown', 'creating'].includes(s.status)) list.push(btn('Delete', icons.trash, () => deleteServer(s), 'text-danger hover:text-danger'));
     return list;
   }
 
