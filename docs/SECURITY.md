@@ -115,8 +115,10 @@ file changes and backup actions. The most recent events appear on the dashboard.
 
 ## Known gaps
 
-- **No TLS of its own.** Over Tailscale the transport is encrypted, but the cookie is not
-  marked `Secure` without HTTPS. Planned: evaluate `tailscale serve` for HTTPS.
+- **No TLS of its own.** HTTPS comes from a local proxy (`tailscale serve`, or Cloudflare
+  Tunnel for a public domain) with `SECURE_COOKIE=true`. Proxy headers are never trusted, so
+  every client appears as `127.0.0.1`; a public domain must therefore sit behind Cloudflare
+  Access (INSTALL.md §8c), or the global login limit could be exhausted by anyone.
 - **Single administrator.** There are no roles yet.
 - **Same-tick edits.** An in-place write with the same size in the same mtime tick is not
   detected by the editor's version check (D35); atomic panel writes are not affected.

@@ -102,6 +102,7 @@ Formato: decisão — motivo — consequência.
 - **D71 · Modpacks de catálogo instalados pelo itzg** (pedido do usuário, 2026-11-21: Modrinth + CurseForge, só na criação, update preservando o mundo) — a imagem já instala e atualiza packs (`TYPE=MODRINTH` + `MODRINTH_MODPACK`/`MODRINTH_VERSION`; `TYPE=AUTO_CURSEFORGE` + `CF_API_KEY`/`CF_SLUG`/`CF_FILE_ID`, `CF_DOWNLOADS_REPO=/data/downloads` para mods bloqueados) e, ao trocar a versão, remove só os arquivos do pack antigo (mundo nunca). — O painel só lê metadados: `domain.ModpackRef` no servidor (migration `0007`), loader/MC vindos do catálogo (só fabric/forge/neoforge em release, `ModpackGame`), `loader_version` vazio. Update = `maintenance.ChangeModpack` (parado + `backups.Protect` sempre) → `servers.ChangeModpack` (recria via `replaceContainer`/`swapContainer`, D60). Servidor de pack: sem aba Mods/`POST /version` (`modpack_server`). Nomes das env vars conferidos na doc do itzg (2026-11-21).
 - **D72 · API key do CurseForge em Settings** (escolha do usuário, 2026-11-21) — busca/instalação no CurseForge exige key. — Tabela `settings` (`curseforge_api_key`, `sqlite.Settings`), validada com `GET /v1/games/432` antes de gravar; API devolve só `configured` + 4 últimos chars; vai no env do container (`servers.Config.CurseForgeKey`). Trocar/remover a key só afeta containers recriados depois. Novo cliente `infrastructure/curseforge` (sem dependência nova).
 - **D73 · Host público de conexão como setting** (2026-11-23) — painel é aberto pelo IP Tailscale; jogadores usam o domínio. — `settings.public_host`, `GET/PUT /settings/address`; UI mostra `host:porta` com copiar (fallback `location.hostname`). Detalhes na seção "Endereço de conexão".
+- **D74 · Domínio público do painel por Cloudflare Tunnel + Access** (escolha do usuário, 2026-11-23: só o painel; domínio já na Cloudflare) — sem abrir porta; jogadores seguem como antes. — Túnel gerenciado pelo dashboard (`cloudflared service install <token>`) → `http://127.0.0.1:8090`, `Host` preservado (WS, D29), `SECURE_COOKIE=true`. Sem mudança de código: cabeçalhos de proxy continuam não confiáveis (D55), então **Access é obrigatório** (limite de login vira global). Criar a aplicação Access antes do hostname. Passos em INSTALL.md §8c. Pendente: instalar `cloudflared` (usuário, sudo) e verificar.
 
 ---
 
@@ -134,8 +135,8 @@ Formato: decisão — motivo — consequência.
 | 9 | Console e eventos (histórico, busca, logs antigos, Activity) | ✅ implementada, testada e verificada (2026-11-18) | ver Fase 9 abaixo |
 | 10 | Tarefas agendadas + webhook Discord | ⏸️ opcional (pulada a pedido do usuário, 2026-11-18) | ver "Roadmap pós-Fase 7" abaixo |
 | 11 | Trocar versão/loader, mundos, operadores | ✅ implementada, testada e verificada (2026-11-18) | ver Fase 11 abaixo |
-| 12 | Mods via Modrinth | 🚧 implementada e testada (`make check` ok); falta verificação real (2026-11-19) | ver Fase 12 abaixo |
-| 12.1 | Modpacks do Modrinth/CurseForge (busca, criação, update) | 🚧 implementada e testada (`make check` ok); falta verificação real (2026-11-21) | ver "Modpacks de catálogo" abaixo |
+| 12 | Mods via Modrinth | ✅ implementada, testada e verificada com servidor real (confirmado pelo usuário em 2026-12-04) | ver Fase 12 abaixo |
+| 12.1 | Modpacks do Modrinth/CurseForge (busca, criação, update) | ✅ implementada, testada e verificada com servidor real (confirmado pelo usuário em 2026-12-04) | ver "Modpacks de catálogo" abaixo |
 | 13–14 | Roadmap pós-Fase 7 (features) | 📋 planejadas (2026-11-18) | ver "Roadmap pós-Fase 7" abaixo |
 
 Legenda de detalhe por feature (preencher ao implementar): **implementado** / **testado** / **planejado**.
@@ -279,7 +280,7 @@ Plano: `~/.claude/plans/na-tela-de-detalhes-glittery-panda.md`.
   (7 rotas, `docs/API.md` "Players"), `web/assets/js/player-manager.js` + aba em `pages/server.js`,
   auditoria `whitelist.*`, `player.*`, `ip.*`.
 - **Testado:** pendente — rodar `sudo make check` (`players_test.go`, `domain/players_test.go`).
-  Não verificado contra Minecraft real (comandos via console, formato dos JSONs).
+  **Verificado de verdade (usuário, confirmado em 2026-12-04)** contra Minecraft real.
 
 ## Whitelist parado (online-mode) + avatares (2026-11-18)
 
@@ -352,11 +353,11 @@ subiram um número.
 
 | Fase | Escopo | Status | Autorização |
 |---|---|---|---|
-| 8 | 🚧 Produção: detecção de crash/restart loop (Docker events, status `crashed` derivado, último `crash-reports/`); validar Players e modpack com MC real; deploy systemd (D10) + TLS `tailscale serve` | planejada | sudo, grupo docker, systemd |
+| 8 | 🚧 Produção: detecção de crash/restart loop (Docker events, status `crashed` derivado, último `crash-reports/`); deploy systemd (D10) + TLS `tailscale serve` | planejada | sudo, grupo docker, systemd |
 | 9 | Console e eventos: histórico de comandos, busca, `logs/*.log.gz`; página Activity + aba por servidor | ✅ concluída | — |
 | 10 | Tarefas agendadas (restart/comando/anúncio; generaliza D42) + webhook Discord (crash, start/stop, backup falho, join/leave via SLP) | ⏸️ opcional (pulada a pedido do usuário, 2026-11-18) | — |
 | 11 | Trocar versão/loader com backup automático; mundos (reset, seed, import/export) + `ops.json` | ✅ concluída | — |
-| 12 | Mods via Modrinth (busca por loader/MC, SHA-512, updates, dependências) | 🚧 implementada | — |
+| 12 | Mods via Modrinth (busca por loader/MC, SHA-512, updates, dependências) | ✅ concluída | — |
 | 13 | Histórico de métricas (revisa D18; 1 min, 24–48 h, SVG) + página global Backups | planejada | — |
 | 14 | Clonar servidor / templates + status público (ponto de exposição a decidir) | planejada | possivelmente exposição pública |
 
@@ -378,7 +379,7 @@ Plano: `~/.claude/plans/vamos-fazer-um-novo-ticklish-quail.md`. Decisões D54–
   `List` não derivava `crashed` (lista/Overview mostravam `stopped`) — corrigido.
 - **Verificado de verdade (usuário, 2026-11-18):** crash loop com servidor real funcionou.
 - **Pendente:** primeira instalação systemd + grupo docker (autorização) + `tailscale serve` (conferir `Host` preservado
-  para o WS e conflito na 443); reboot; roteiros reais de Players e modpack. Upgrades seguintes: `sudo make deploy` (D70).
+  para o WS e conflito na 443); reboot. Roteiros reais de Players e modpack: feitos (usuário, 2026-12-04). Upgrades seguintes: `sudo make deploy` (D70).
 - **2026-11-20/21:** renomeação para Craftkeeper (D69) e script de deploy (D70). `sudo make check` passou com a
   migração; o container legado foi migrado e funcionou (usuário); compatibilidade removida depois. **Ainda não rodado:**
   `sudo make check` após a remoção; E2E do deploy (precisa da primeira instalação).
@@ -498,7 +499,7 @@ Plano: `~/.claude/plans/mellow-humming-hennessy.md`. Decisões D64–D67.
   (Modrinth falso em httptest). JS: `node --check`.
 - `make css` regenerado.
 - **Testado:** `sudo make check` passou (2026-11-19, inclusive após backup opcional no update; binário 14,1 MB). Diálogo de instalação conferido no navegador pelo usuário.
-- **Pendente:** roteiro manual com servidor Fabric real (ver plano).
+- **Verificado de verdade (usuário, confirmado em 2026-12-04):** roteiro manual com servidor real.
 
 ## Modpacks de catálogo — Modrinth + CurseForge (2026-11-21)
 
@@ -521,9 +522,8 @@ Plano: `~/.claude/plans/eu-preciso-de-um-cached-patterson-of-02e2661f-61c7-47db-
 - **Testado:** `sudo make check` passou (2026-11-21; o 1º run só pegou a contagem de migrations
   em `store_test.go`). Picker usa `openDialog({ wide: true })` (`.dialog-wide`, 48rem): o
   conteúdo de 40rem estourava o diálogo de 32rem e escondia o "Choose…".
-- **Pendente:** roteiro real: pack
-  Modrinth pequeno → start → instalação no console → entrar e colocar bloco → parar → Update →
-  backup + mundo intacto; idem CurseForge com key real.
+- **Verificado de verdade (usuário, confirmado em 2026-12-04):** roteiro real de modpack (instalação,
+  Update com backup e mundo intacto).
 
 ## Endereço de conexão (2026-11-23)
 

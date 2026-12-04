@@ -110,6 +110,36 @@ console connects (the WebSocket requires `Origin` to match `Host`, so the proxy 
 `Host` header). Behind the proxy every client appears as `127.0.0.1` in the audit log and the
 per-IP login limit.
 
+## 8c. Public domain with Cloudflare Tunnel + Access (optional)
+
+Publishes the panel at `https://panel.<your-domain>` without opening any port: `cloudflared`
+makes an outbound connection to Cloudflare and forwards requests to `127.0.0.1:8090`. It can run
+alongside `tailscale serve`. **Cloudflare Access is mandatory, not optional**: behind the tunnel
+every client appears as `127.0.0.1`, so the panel's per-IP login limit becomes one global bucket
+that anyone on the internet could exhaust. With Access in front, only the allowed identities ever
+reach the login page.
+
+Order matters: create the Access application **before** the public hostname, so the panel is
+never reachable unprotected.
+
+1. **Access application** — Zero Trust dashboard → Access → Applications → Add → Self-hosted.
+   Domain `panel.<your-domain>`; policy *Allow*, include *Emails* = your address (one-time PIN or
+   another identity provider). Session duration: 24 h.
+2. **Tunnel** — Zero Trust → Networks → Tunnels → Create → Cloudflared, name `craftkeeper`.
+   Install `cloudflared` from Cloudflare's apt repository (the dashboard shows the commands) and
+   run the `sudo cloudflared service install <token>` it gives. The token is a credential: do not
+   commit or paste it anywhere.
+3. **Public hostname** — in the tunnel: subdomain `panel`, domain `<your-domain>`, service
+   `HTTP` → `127.0.0.1:8090`. Leave *HTTP Host Header* empty: the WebSocket requires `Origin` to
+   match `Host`, so the original `Host` must reach the panel.
+4. **Panel** — `config.env` keeps `LISTEN=127.0.0.1:8090` and sets `SECURE_COOKIE=true` (as in
+   8b), then `sudo systemctl restart craftkeeper`.
+
+Check: a private window on `https://panel.<your-domain>` shows the Access login first, not the
+panel; after it, login works, the cookie is `Secure`, and a server's console connects.
+`systemctl status cloudflared` shows the connector; removing the public hostname in the
+dashboard takes the panel offline again.
+
 ## 9. Logs
 
 ```bash
