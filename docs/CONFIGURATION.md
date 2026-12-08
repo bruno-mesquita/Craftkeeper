@@ -11,6 +11,7 @@ Invalid values stop startup with an explanatory error.
 | `DOCKER_SOCKET` | `/var/run/docker.sock` | Absolute path to the Docker Engine socket. Unreachable Docker is a warning, not a fatal error. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. `debug` logs every HTTP request. |
 | `SECURE_COOKIE` | `false` | `true` or `false`. When `true` the session cookie is always `Secure`; set it when HTTPS is terminated by a proxy on loopback (`tailscale serve`, see `INSTALL.md`). Without it, only requests that reach the panel over TLS get a `Secure` cookie. Forwarding headers are never trusted. |
+| `INTEGRATION_TOKEN` | *(empty)* | Bearer token of the read-only `GET /api/v1/integration/summary` (`API.md`), for local tools such as the homelab dashboard. At least 32 characters (`openssl rand -hex 32`). Empty disables the endpoint. Keep it only in the root-owned `EnvironmentFile`. |
 | `GAME_PORTS` | `25601-25700` | Inclusive range (`first-last`, or one port) of host TCP ports given to game servers, within 1024–65535. Must not include a panel port. A new server gets the first port of the range that no server uses and that can be bound right now, unless one is requested. |
 
 ## Recommended production values (mesquita-server)

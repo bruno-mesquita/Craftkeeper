@@ -771,6 +771,34 @@ before saving it. `200` as `GET` · `400 curseforge_key_invalid` · `422 validat
 Forgets the key. `204`. Audit `settings.curseforge_key` (target `removed`). Containers created
 before keep the key in their environment until they are recreated (a pack update).
 
+## Integration
+
+### `GET /integration/summary` — integration token
+Read-only summary for local tools (the homelab dashboard). Authenticated only by
+`Authorization: Bearer <INTEGRATION_TOKEN>` (see `CONFIGURATION.md`); a session cookie does not
+open it and the token opens nothing else. When `INTEGRATION_TOKEN` is not set the endpoint
+answers `404 not_found`. Not audited (read-only, polled).
+Servers are listed like `GET /servers`, with fewer fields. `players` is `null` unless the server
+is `running` and the game answered within 2 s; `container` is `null` when metrics are
+unavailable or the container is missing. `metrics_available` is `false` when Docker cannot be
+reached; the summary is still `200`.
+```json
+{
+  "collected_at": "2026-12-08T12:00:00.123Z",
+  "metrics_available": true,
+  "servers": [
+    {
+      "id": "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "name": "Survival", "loader": "fabric", "version": "1.21.1",
+      "loader_version": "0.16.9", "status": "running", "port": 25601, "memory_mb": 4096, "cpu_cores": 2,
+      "crash": null, "modpack": null,
+      "players": { "online": 2, "max": 20 },
+      "container": { "state": "running", "cpu_percent": 12.5, "memory": { "used_bytes": 0, "limit_bytes": 0 } }
+    }
+  ]
+}
+```
+`401 unauthenticated` (missing or wrong token) · `404` (disabled).
+
 ## WebSocket
 
 ### `GET /ws` — auth

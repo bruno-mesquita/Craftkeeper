@@ -12,6 +12,7 @@ import (
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/dashboard"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/files"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/installers"
+	"github.com/bruno-mesquita/Craftkeeper/internal/application/integration"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/maintenance"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/modpacks"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/mods"
@@ -35,19 +36,22 @@ type API struct {
 	maintenance *maintenance.Service
 	mods        *mods.Service
 	modpacks    *modpacks.Service
+	integration *integration.Service
 	ws          *wspres.Hub
 	static      fs.FS
 	// secureCookie marks the session cookie Secure even on plain HTTP requests: the panel
 	// sits behind a TLS-terminating proxy on loopback (tailscale serve).
 	secureCookie bool
-	log          *slog.Logger
+	// integrationToken is the Bearer token of GET /integration/summary; empty disables it.
+	integrationToken string
+	log              *slog.Logger
 }
 
 func New(a *auth.Service, m *monitoring.Service, d *dashboard.Service, act *activity.Service, s *servers.Service,
-	i *installers.Service, f *files.Service, b *backups.Service, p *players.Service, mt *maintenance.Service, md *mods.Service, mp *modpacks.Service, ws *wspres.Hub,
-	static fs.FS, secureCookie bool, log *slog.Logger) *API {
+	i *installers.Service, f *files.Service, b *backups.Service, p *players.Service, mt *maintenance.Service, md *mods.Service, mp *modpacks.Service,
+	ig *integration.Service, integrationToken string, ws *wspres.Hub, static fs.FS, secureCookie bool, log *slog.Logger) *API {
 	return &API{auth: a, monitoring: m, dashboard: d, activity: act, servers: s, installers: i, files: f, backups: b, players: p,
-		maintenance: mt, mods: md, modpacks: mp, ws: ws,
+		maintenance: mt, mods: md, modpacks: mp, integration: ig, integrationToken: integrationToken, ws: ws,
 		static: static, secureCookie: secureCookie, log: log}
 }
 
@@ -118,6 +122,9 @@ func (a *API) Handler() http.Handler {
 	a.modpackRoutes(mux, fileRoute)
 
 	mux.HandleFunc("GET /api/v1/ws", a.requireAuth(a.websocket))
+
+	// Read-only summary for local tools (homelab dashboard); Bearer token, no session.
+	mux.HandleFunc("GET /api/v1/integration/summary", a.requireIntegrationToken(a.integrationSummary))
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "unknown API endpoint")

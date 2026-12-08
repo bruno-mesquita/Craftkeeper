@@ -2,6 +2,7 @@ package config
 
 import (
 	"log/slog"
+	"strings"
 	"testing"
 )
 
@@ -69,5 +70,18 @@ func TestSecureCookie(t *testing.T) {
 	}
 	if c, err := Load(env(map[string]string{"SECURE_COOKIE": " true "})); err != nil || !c.SecureCookie {
 		t.Fatalf("true = %v, %v", c.SecureCookie, err)
+	}
+}
+
+func TestIntegrationToken(t *testing.T) {
+	if c, err := Load(env(nil)); err != nil || c.IntegrationToken != "" {
+		t.Fatalf("default = %q, %v", c.IntegrationToken, err)
+	}
+	tok := strings.Repeat("a", 32)
+	if c, err := Load(env(map[string]string{"INTEGRATION_TOKEN": " " + tok + " "})); err != nil || c.IntegrationToken != tok {
+		t.Fatalf("token = %q, %v", c.IntegrationToken, err)
+	}
+	if _, err := Load(env(map[string]string{"INTEGRATION_TOKEN": "short"})); err == nil {
+		t.Fatal("short token accepted")
 	}
 }

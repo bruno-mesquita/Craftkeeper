@@ -22,6 +22,9 @@ type Config struct {
 	// SecureCookie marks the session cookie Secure on every response, for a panel served over
 	// HTTPS by a proxy on loopback (tailscale serve). Without it, only TLS requests get it.
 	SecureCookie bool
+	// IntegrationToken enables GET /api/v1/integration/summary for local tools that send it as
+	// a Bearer token. Empty disables the endpoint.
+	IntegrationToken string
 }
 
 // PortRange is an inclusive range of TCP ports.
@@ -35,6 +38,8 @@ const (
 	defaultDockerSocket = "/var/run/docker.sock"
 	// Crafty already uses 25500–25600 on mesquita-server.
 	defaultGamePorts = "25601-25700"
+	// minIntegrationTokenLen keeps the integration token out of reach of guessing.
+	minIntegrationTokenLen = 32
 )
 
 // Load reads configuration through getenv (os.Getenv in production) and validates it.
@@ -87,6 +92,11 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("SECURE_COOKIE: invalid boolean %q (want true or false)", v)
 		}
 		cfg.SecureCookie = b
+	}
+
+	cfg.IntegrationToken = strings.TrimSpace(getenv("INTEGRATION_TOKEN"))
+	if n := len(cfg.IntegrationToken); n > 0 && n < minIntegrationTokenLen {
+		return Config{}, fmt.Errorf("INTEGRATION_TOKEN: must be at least %d characters (e.g. openssl rand -hex 32)", minIntegrationTokenLen)
 	}
 
 	if err := cfg.LogLevel.UnmarshalText([]byte(valueOr(getenv("LOG_LEVEL"), "info"))); err != nil {

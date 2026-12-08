@@ -23,6 +23,7 @@ import (
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/dashboard"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/files"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/installers"
+	"github.com/bruno-mesquita/Craftkeeper/internal/application/integration"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/maintenance"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/modpacks"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/mods"
@@ -174,7 +175,9 @@ func run() error {
 		maintenanceSvc, auditLog)
 
 	handler := httpapi.New(authSvc, monitoringSvc, dashboardSvc, activity.NewService(auditLog), serversSvc, installersSvc,
-		filesSvc, backupsSvc, playersSvc, maintenanceSvc, modsSvc, modpacksSvc, hub, web.FS, cfg.SecureCookie, log).Handler()
+		filesSvc, backupsSvc, playersSvc, maintenanceSvc, modsSvc, modpacksSvc,
+		integration.NewService(serversSvc, monitoringSvc, playersSvc), cfg.IntegrationToken,
+		hub, web.FS, cfg.SecureCookie, log).Handler()
 	return serve(ctx, log, cfg.Listen, handler, hub)
 }
 

@@ -26,6 +26,7 @@ import (
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/dashboard"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/files"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/installers"
+	"github.com/bruno-mesquita/Craftkeeper/internal/application/integration"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/maintenance"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/modpacks"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/mods"
@@ -87,7 +88,15 @@ func newServer(t *testing.T) *client {
 	return newServerWith(t, stubContainers{snap: domain.ContainerSnapshot{CollectedAt: time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)}})
 }
 
+// integrationToken is the integration token every test server is configured with.
+var integrationToken = strings.Repeat("i", 32)
+
 func newServerWith(t *testing.T, containers monitoring.ContainerCollector) *client {
+	t.Helper()
+	return newServerFull(t, containers, integrationToken)
+}
+
+func newServerFull(t *testing.T, containers monitoring.ContainerCollector, integrationTok string) *client {
 	t.Helper()
 	store, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "db.sqlite"), migrations.FS)
 	if err != nil {
@@ -121,15 +130,18 @@ func newServerWith(t *testing.T, containers monitoring.ContainerCollector) *clie
 	t.Cleanup(backupsSvc.Close)
 	mr, cf := newFakeModrinth(t), newFakeCurseForge(t)
 	maintenanceSvc := maintenance.NewService(serversSvc, backupsSvc, serverFiles, audit)
+	monitoringSvc := monitoring.NewService(stubCollector{}, containers, time.Second)
+	playersSvc := players.NewService(serverFiles, serversSvc, pc, fakeAccounts{}, pinger, audit)
 	api := httpapi.New(authSvc,
-		monitoring.NewService(stubCollector{}, containers, time.Second),
+		monitoringSvc,
 		dashboard.NewService(docker.NewClient(filepath.Join(t.TempDir(), "no-docker.sock")), serversSvc, audit),
 		activity.NewService(audit),
 		serversSvc, installersSvc, files.NewService(serverFiles, serversSvc, audit), backupsSvc,
-		players.NewService(serverFiles, serversSvc, pc, fakeAccounts{}, pinger, audit),
+		playersSvc,
 		maintenanceSvc,
 		mods.NewService(modrinth.New(mr.urls), serverFiles, serversSvc, backupsSvc, audit),
 		modpacks.NewService(modrinth.New(mr.urls), curseforge.New(cf.urls), settings, serversSvc, maintenanceSvc, audit),
+		integration.NewService(serversSvc, monitoringSvc, playersSvc), integrationTok,
 		wspres.NewHub(authSvc, nil, log), static, false, log)
 
 	srv := httptest.NewServer(api.Handler())
