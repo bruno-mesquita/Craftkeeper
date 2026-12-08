@@ -11,7 +11,7 @@ User=craftkeeper
 Group=craftkeeper
 # Phase 3+ (container management) needs the docker group, which is root-equivalent.
 # Uncomment only after it has been explicitly authorized:
-#SupplementaryGroups=docker
+SupplementaryGroups=docker
 EnvironmentFile=/etc/craftkeeper/config.env
 ExecStart=/opt/craftkeeper/craftkeeper
 Restart=on-failure

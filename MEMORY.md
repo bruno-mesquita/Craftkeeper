@@ -131,7 +131,7 @@ Formato: decisão — motivo — consequência.
 | 5 | File manager | ✅ implementada, testada e verificada com servidor real (2026-11-17) | ver Fase 5 abaixo |
 | 6 | Backups | ✅ implementada, testada e verificada com servidor real (2026-11-17) | ver Fase 6 abaixo |
 | 7 | Game installers (Vanilla, Fabric, Forge, NeoForge; Paper/Purpur fora por escolha do usuário) | ✅ implementada, testada e verificada com servidor real (2026-11-17) | ver Fase 7 abaixo |
-| 8 | Pronto para produção (crash loop, HTTPS, deploy) | 🚧 crash loop testado e verificado com servidor real; falta deploy + HTTPS (2026-11-18) | ver Fase 8 abaixo |
+| 8 | Pronto para produção (crash loop, HTTPS, deploy) | 🚧 crash loop testado e verificado com servidor real; instalado + HTTPS no ar (2026-12-04); falta conferir admin/WS, reboot e `make deploy` | ver Fase 8 abaixo |
 | 9 | Console e eventos (histórico, busca, logs antigos, Activity) | ✅ implementada, testada e verificada (2026-11-18) | ver Fase 9 abaixo |
 | 10 | Tarefas agendadas + webhook Discord | ⏸️ opcional (pulada a pedido do usuário, 2026-11-18) | ver "Roadmap pós-Fase 7" abaixo |
 | 11 | Trocar versão/loader, mundos, operadores | ✅ implementada, testada e verificada (2026-11-18) | ver Fase 11 abaixo |
@@ -378,8 +378,16 @@ Plano: `~/.claude/plans/vamos-fazer-um-novo-ticklish-quail.md`. Decisões D54–
 - **Testado:** `sudo make check` passou (2026-11-18; binário 13,8 MB). O 1º run pegou um bug real:
   `List` não derivava `crashed` (lista/Overview mostravam `stopped`) — corrigido.
 - **Verificado de verdade (usuário, 2026-11-18):** crash loop com servidor real funcionou.
-- **Pendente:** primeira instalação systemd + grupo docker (autorização) + `tailscale serve` (conferir `Host` preservado
-  para o WS e conflito na 443); reboot. Roteiros reais de Players e modpack: feitos (usuário, 2026-12-04). Upgrades seguintes: `sudo make deploy` (D70).
+- **2026-12-04:** primeira instalação feita pelo usuário (INSTALL.md §4–8b): usuário `craftkeeper` no grupo `docker`
+  (autorizado), `SupplementaryGroups=docker` ativado na unit do repo, serviço ativo, `/api/v1/health` ok, log
+  `docker is reachable`, `tailscale serve` com HTTPS funcionando. **Pendente:** setup do admin, cookie `Secure` e
+  console WS atrás do serve (conferir), reboot, E2E `sudo make deploy`.
+  **Migração dev→prod (2026-12-04):** banco de dev (`.data/database.sqlite`) substituiu o de produção (backup do
+  anterior em `/var/backups/craftkeeper-prod-db`), `servers/` e `backups/` copiados com `cp -a` + `chown craftkeeper`.
+  Containers precisam ser recriados (mount/uid antigos): `WRSU…` feito e validado (backup+restore do mundo); **pendentes
+  `ZB35…` e `FSYAIM…`** (ainda montam `.data`, uid 1000; não iniciar antes). Depois: apagar `.data` (root, usuário).
+  Servidor de modpack recusa troca de versão/loader (`modpack_server`, D71); recriar = reinstalar o pack.
+  JourneyMap é client-side (mapa vem do cliente). `ufw` não afeta portas publicadas pelo Docker. Roteiros reais de Players e modpack: feitos (usuário, 2026-12-04). Upgrades seguintes: `sudo make deploy` (D70).
 - **2026-11-20/21:** renomeação para Craftkeeper (D69) e script de deploy (D70). `sudo make check` passou com a
   migração; o container legado foi migrado e funcionou (usuário); compatibilidade removida depois. **Ainda não rodado:**
   `sudo make check` após a remoção; E2E do deploy (precisa da primeira instalação).
