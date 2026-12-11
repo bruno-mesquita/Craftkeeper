@@ -85,3 +85,37 @@ func TestIntegrationToken(t *testing.T) {
 		t.Fatal("short token accepted")
 	}
 }
+
+func TestDiscordStatusWebhook(t *testing.T) {
+	if c, err := Load(env(nil)); err != nil || c.DiscordStatusWebhook != "" {
+		t.Fatalf("default = %q, %v", c.DiscordStatusWebhook, err)
+	}
+	for _, ok := range []string{
+		"https://discord.com/api/webhooks/1180000000000000001/AbC-d_e",
+		"https://discordapp.com/api/webhooks/1/x",
+		"https://canary.discord.com/api/webhooks/1/x",
+	} {
+		if c, err := Load(env(map[string]string{"DISCORD_STATUS_WEBHOOK": " " + ok + " "})); err != nil || c.DiscordStatusWebhook != ok {
+			t.Errorf("%s: %q, %v", ok, c.DiscordStatusWebhook, err)
+		}
+	}
+	for _, bad := range []string{
+		"http://discord.com/api/webhooks/1/x",
+		"https://evil.example/api/webhooks/1/x",
+		"https://discord.com.evil.example/api/webhooks/1/x",
+		"https://discord.com:8443/api/webhooks/1/x",
+		"https://user@discord.com/api/webhooks/1/x",
+		"https://discord.com/api/webhooks/1/x?wait=true",
+		"https://discord.com/api/webhooks/1/x/slack",
+		"https://discord.com/api/webhooks/abc/x",
+		"https://discord.com/api/webhooks/1/%2e%2e",
+		"discord.com/api/webhooks/1/x",
+	} {
+		_, err := Load(env(map[string]string{"DISCORD_STATUS_WEBHOOK": bad}))
+		if err == nil {
+			t.Errorf("%s accepted", bad)
+		} else if strings.Contains(err.Error(), "webhooks/1") {
+			t.Errorf("error repeats the URL: %v", err)
+		}
+	}
+}

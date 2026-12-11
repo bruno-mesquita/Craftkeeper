@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/url"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -25,6 +27,9 @@ type Config struct {
 	// IntegrationToken enables GET /api/v1/integration/summary for local tools that send it as
 	// a Bearer token. Empty disables the endpoint.
 	IntegrationToken string
+	// DiscordStatusWebhook is the Discord webhook URL where the panel keeps a status message of
+	// every server up to date. Empty disables it. It holds the webhook's token: never log it.
+	DiscordStatusWebhook string
 }
 
 // PortRange is an inclusive range of TCP ports.
@@ -99,6 +104,12 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("INTEGRATION_TOKEN: must be at least %d characters (e.g. openssl rand -hex 32)", minIntegrationTokenLen)
 	}
 
+	cfg.DiscordStatusWebhook = strings.TrimSpace(getenv("DISCORD_STATUS_WEBHOOK"))
+	if cfg.DiscordStatusWebhook != "" && !validDiscordWebhook(cfg.DiscordStatusWebhook) {
+		// The value holds a secret: it is not repeated in the error.
+		return Config{}, fmt.Errorf("DISCORD_STATUS_WEBHOOK: must be a Discord webhook URL (https://discord.com/api/webhooks/<id>/<token>)")
+	}
+
 	if err := cfg.LogLevel.UnmarshalText([]byte(valueOr(getenv("LOG_LEVEL"), "info"))); err != nil {
 		return Config{}, fmt.Errorf("LOG_LEVEL: %w", err)
 	}
@@ -129,6 +140,18 @@ func parsePortRange(s string) (PortRange, error) {
 		return PortRange{}, fmt.Errorf("invalid range %q (ports must be 1024-65535, first <= last)", s)
 	}
 	return PortRange{First: first, Last: last}, nil
+}
+
+var (
+	discordHosts       = map[string]bool{"discord.com": true, "discordapp.com": true, "ptb.discord.com": true, "canary.discord.com": true}
+	discordWebhookPath = regexp.MustCompile(`^/api/webhooks/[0-9]{1,20}/[A-Za-z0-9_-]{1,100}$`)
+)
+
+// validDiscordWebhook accepts only Discord's own webhook URLs, so the panel posts nowhere else.
+func validDiscordWebhook(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && discordHosts[u.Host] && u.User == nil &&
+		u.RawQuery == "" && u.Fragment == "" && u.RawPath == "" && discordWebhookPath.MatchString(u.Path)
 }
 
 func valueOr(v, fallback string) string {

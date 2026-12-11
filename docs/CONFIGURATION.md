@@ -12,7 +12,21 @@ Invalid values stop startup with an explanatory error.
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. `debug` logs every HTTP request. |
 | `SECURE_COOKIE` | `false` | `true` or `false`. When `true` the session cookie is always `Secure`; set it when HTTPS is terminated by a proxy on loopback (`tailscale serve`, see `INSTALL.md`). Without it, only requests that reach the panel over TLS get a `Secure` cookie. Forwarding headers are never trusted. |
 | `INTEGRATION_TOKEN` | *(empty)* | Bearer token of the read-only `GET /api/v1/integration/summary` (`API.md`), for local tools such as the homelab dashboard. At least 32 characters (`openssl rand -hex 32`). Empty disables the endpoint. Keep it only in the root-owned `EnvironmentFile`. |
+| `DISCORD_STATUS_WEBHOOK` | *(empty)* | Discord webhook URL (`https://discord.com/api/webhooks/<id>/<token>`; `discordapp.com`, `ptb.` and `canary.` also accepted) of a channel where the panel keeps one status message up to date: every server, online/starting/offline, players online, and the address to join (built from the public address in Settings; without it, no address is shown). Edited every minute; posted again only if it is deleted. Servers being created are left out. Empty disables it. The URL holds the webhook's token: keep it only in the root-owned `EnvironmentFile`. See "Discord status board" below. |
 | `GAME_PORTS` | `25601-25700` | Inclusive range (`first-last`, or one port) of host TCP ports given to game servers, within 1024–65535. Must not include a panel port. A new server gets the first port of the range that no server uses and that can be bound right now, unless one is requested. |
+
+## Discord status board
+
+1. In Discord: the channel's *Edit Channel → Integrations → Webhooks → New Webhook*; name it,
+   then *Copy Webhook URL*. Let `@everyone` read but not send messages in the channel.
+2. In the panel: Settings → *Public address* (e.g. `minecraft.example.com`), so the message
+   shows `host:port` for each server.
+3. Add `DISCORD_STATUS_WEBHOOK=<url>` to `/etc/craftkeeper/config.env` and restart the panel.
+   The message appears within a minute; the log says `discord status board enabled`, and warns
+   once if Discord refuses the updates.
+
+To move the board to another channel, change the URL and delete the old message. The message
+ID is kept in the `settings` table (`status_board_message_id`).
 
 ## Recommended production values (mesquita-server)
 

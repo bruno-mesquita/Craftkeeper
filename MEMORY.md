@@ -3,7 +3,7 @@
 Registro vivo de fatos do host, decisões arquiteturais e estado do projeto.
 Atualizar sempre que algo aqui mudar. Spec completa: [`docs/SPEC.md`](docs/SPEC.md).
 
-Última atualização: **2026-11-23**
+Última atualização: **2026-12-11**
 
 ---
 
@@ -104,6 +104,7 @@ Formato: decisão — motivo — consequência.
 - **D73 · Host público de conexão como setting** (2026-11-23) — painel é aberto pelo IP Tailscale; jogadores usam o domínio. — `settings.public_host`, `GET/PUT /settings/address`; UI mostra `host:porta` com copiar (fallback `location.hostname`). Detalhes na seção "Endereço de conexão".
 - **D74 · Domínio público do painel por Cloudflare Tunnel + Access** (escolha do usuário, 2026-11-23: só o painel; domínio já na Cloudflare) — sem abrir porta; jogadores seguem como antes. — Túnel gerenciado pelo dashboard (`cloudflared service install <token>`) → `http://127.0.0.1:8090`, `Host` preservado (WS, D29), `SECURE_COOKIE=true`. Sem mudança de código: cabeçalhos de proxy continuam não confiáveis (D55), então **Access é obrigatório** (limite de login vira global). Criar a aplicação Access antes do hostname. Passos em INSTALL.md §8c. Pendente: instalar `cloudflared` (usuário, sudo) e verificar.
 - **D75 · Endpoint de integração com token Bearer** (pedido do usuário, 2026-12-08: dashboard do homelab em `../server-dashboard`) — `GET /api/v1/integration/summary`, só leitura, `INTEGRATION_TOKEN` (≥ 32 chars, vazio = 404) comparado em tempo constante; sessão não abre o endpoint e o token não abre mais nada. Caso de uso `application/integration` (ports próprios: lista de servidores, métricas, jogadores online com timeout de 2 s por servidor; métricas/jogadores são best effort). Sem audit (polling). Sem migration.
+- **D76 · Status board no Discord via webhook** (escolha do usuário, 2026-12-11: amigos veem os servidores e como entrar sem acesso ao painel; opção "dentro do painel" em vez de script + timer) — uma mensagem fixa editada a cada 1 min (`PATCH /webhooks/{id}/{token}/messages/{msg}`), nova só se a antiga sumir (404). Sem bot, sem porta aberta, nada lido do Discord além do ID. — `DISCORD_STATUS_WEBHOOK` (vazio = desligado; só hosts do Discord + formato do path; nunca logado, erros sem URL). `application/statusboard` (lê `integration.Summary` + `public_host`; esconde `creating`/`create_failed`; online/starting/offline) → `domain.StatusBoard` → `infrastructure/discord` (embed único, markdown escapado, `allowed_mentions` vazio, timestamp do embed = liveness). ID da mensagem em `settings.status_board_message_id` (sem migration). Log só em transição falha/recuperado. Adianta parte da Fase 10 (sem eventos de crash/join ainda).
 
 ---
 
@@ -134,7 +135,7 @@ Formato: decisão — motivo — consequência.
 | 7 | Game installers (Vanilla, Fabric, Forge, NeoForge; Paper/Purpur fora por escolha do usuário) | ✅ implementada, testada e verificada com servidor real (2026-11-17) | ver Fase 7 abaixo |
 | 8 | Pronto para produção (crash loop, HTTPS, deploy) | 🚧 crash loop testado e verificado com servidor real; instalado + HTTPS no ar (2026-12-04); falta conferir admin/WS, reboot e `make deploy` | ver Fase 8 abaixo |
 | 9 | Console e eventos (histórico, busca, logs antigos, Activity) | ✅ implementada, testada e verificada (2026-11-18) | ver Fase 9 abaixo |
-| 10 | Tarefas agendadas + webhook Discord | ⏸️ opcional (pulada a pedido do usuário, 2026-11-18) | ver "Roadmap pós-Fase 7" abaixo |
+| 10 | Tarefas agendadas + webhook Discord | ⏸️ opcional (pulada a pedido do usuário, 2026-11-18); status board no Discord feito à parte (D76, 2026-12-11) | ver "Roadmap pós-Fase 7" abaixo |
 | 11 | Trocar versão/loader, mundos, operadores | ✅ implementada, testada e verificada (2026-11-18) | ver Fase 11 abaixo |
 | 12 | Mods via Modrinth | ✅ implementada, testada e verificada com servidor real (confirmado pelo usuário em 2026-12-04) | ver Fase 12 abaixo |
 | 12.1 | Modpacks do Modrinth/CurseForge (busca, criação, update) | ✅ implementada, testada e verificada com servidor real (confirmado pelo usuário em 2026-12-04) | ver "Modpacks de catálogo" abaixo |
@@ -549,3 +550,16 @@ Plano: `~/.claude/plans/vamos-add-um-lugar-expressive-waffle-of-f05f9b11-223e-40
 - **Testes escritos:** `domain/address_test.go`, `sqlite/settings_test.go`
   (`TestSettingsPublicHost`), contrato `TestPublicAddressContract`. JS: `node --check` ok.
 - **Testado:** `go test ./...` passou (2026-11-23); conferido pelo usuário ("td certo").
+
+## Status board no Discord (2026-12-11)
+
+- **Implementado:** D76. `domain/statusboard.go` (`StatusBoard`, `BoardServer`, `ConnectionAddress`),
+  `application/statusboard`, `infrastructure/discord/webhook.go`, `sqlite.Settings.StatusBoardMessage`,
+  `config.DiscordStatusWebhook`, goroutine em `main.go`. Docs: CONFIGURATION (seção "Discord status
+  board"), ARCHITECTURE, SECURITY, `config.env.example`. Sem mudança de API REST/WS.
+- **Testes escritos:** `domain/statusboard_test.go`, `statusboard/service_test.go` (mapeamento, editar
+  a mesma mensagem, repostar após 404, falhas), `discord/webhook_test.go` (httptest: POST `?wait=true`,
+  PATCH, 404/429, token fora dos erros, escape, truncamento), `config` (URLs aceitas/recusadas),
+  `sqlite/settings_test.go`.
+- **Testado:** `sudo make check` passou (2026-12-11; binário 14,3 MB).
+- **Verificado de verdade (usuário, 2026-12-11):** webhook no `config.env`, `sudo make deploy`, mensagem apareceu no canal do Discord.

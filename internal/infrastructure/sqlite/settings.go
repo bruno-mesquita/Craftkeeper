@@ -9,6 +9,7 @@ import (
 const (
 	settingCurseForgeKey = "curseforge_api_key"
 	settingPublicHost    = "public_host"
+	settingStatusBoard   = "status_board_message_id"
 )
 
 // Settings stores panel-wide values in the settings table.
@@ -34,6 +35,16 @@ func (r *Settings) PublicHost(ctx context.Context) (string, error) {
 // SetPublicHost stores the public host; "" removes it.
 func (r *Settings) SetPublicHost(ctx context.Context, host string) error {
 	return r.set(ctx, settingPublicHost, host)
+}
+
+// StatusBoardMessage returns the ID of the status board message in Discord, "" when none.
+func (r *Settings) StatusBoardMessage(ctx context.Context) (string, error) {
+	return r.get(ctx, settingStatusBoard)
+}
+
+// SetStatusBoardMessage stores the ID of the status board message; "" removes it.
+func (r *Settings) SetStatusBoardMessage(ctx context.Context, id string) error {
+	return r.set(ctx, settingStatusBoard, id)
 }
 
 func (r *Settings) get(ctx context.Context, key string) (string, error) {

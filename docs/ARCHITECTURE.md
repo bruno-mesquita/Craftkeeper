@@ -45,6 +45,8 @@ runtime, repositories, version sources and the WebSocket adapter.
 | Backups | `backups` | `filesystem` (zip, staging), `sqlite` | `http` |
 | Mods (Modrinth) | `mods` | `modrinth` (API + CDN over HTTPS, SHA-512 check), `filesystem` | `http` |
 | Modpacks (Modrinth, CurseForge) | `modpacks` (+ `maintenance.ChangeModpack`, `servers.ChangeModpack`) | `modrinth`, `curseforge` (metadata over HTTPS), `sqlite` (settings: CurseForge key) | `http` |
+| Integration summary | `integration` | — (reads `servers`, `monitoring`, `players`) | `http` (Bearer token) |
+| Discord status board | `statusboard` (reads `integration`) | `discord` (webhook over HTTPS), `sqlite` (settings: message ID) | — (background loop in `main`) |
 | Shared short cache | `ttlcache` | — | — |
 
 ### Docker

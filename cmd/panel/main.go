@@ -30,8 +30,10 @@ import (
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/monitoring"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/players"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/servers"
+	"github.com/bruno-mesquita/Craftkeeper/internal/application/statusboard"
 	"github.com/bruno-mesquita/Craftkeeper/internal/config"
 	"github.com/bruno-mesquita/Craftkeeper/internal/infrastructure/curseforge"
+	"github.com/bruno-mesquita/Craftkeeper/internal/infrastructure/discord"
 	"github.com/bruno-mesquita/Craftkeeper/internal/infrastructure/docker"
 	"github.com/bruno-mesquita/Craftkeeper/internal/infrastructure/filesystem"
 	"github.com/bruno-mesquita/Craftkeeper/internal/infrastructure/gameversions"
@@ -174,9 +176,26 @@ func run() error {
 	modpacksSvc := modpacks.NewService(modrinthClient, curseforge.New(curseforge.Official), settings, serversSvc,
 		maintenanceSvc, auditLog)
 
+	integrationSvc := integration.NewService(serversSvc, monitoringSvc, playersSvc)
+	// The Discord status board reads the integration summary; it ends before the services
+	// it reads (and the database) close.
+	if cfg.DiscordStatusWebhook != "" {
+		board := statusboard.NewService(integrationSvc, discord.NewWebhook(cfg.DiscordStatusWebhook), settings, log)
+		boardDone := make(chan struct{})
+		go func() {
+			defer close(boardDone)
+			board.Run(ctx)
+		}()
+		defer func() {
+			stop()
+			<-boardDone
+		}()
+		log.Info("discord status board enabled")
+	}
+
 	handler := httpapi.New(authSvc, monitoringSvc, dashboardSvc, activity.NewService(auditLog), serversSvc, installersSvc,
 		filesSvc, backupsSvc, playersSvc, maintenanceSvc, modsSvc, modpacksSvc,
-		integration.NewService(serversSvc, monitoringSvc, playersSvc), cfg.IntegrationToken,
+		integrationSvc, cfg.IntegrationToken,
 		hub, web.FS, cfg.SecureCookie, log).Handler()
 	return serve(ctx, log, cfg.Listen, handler, hub)
 }

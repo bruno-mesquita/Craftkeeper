@@ -67,3 +67,23 @@ func TestSettingsPublicHost(t *testing.T) {
 		t.Fatalf("CurseForge key changed: %q", k)
 	}
 }
+
+func TestSettingsStatusBoardMessage(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "db.sqlite"), migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	r := NewSettings(s)
+
+	if id, err := r.StatusBoardMessage(ctx); id != "" || err != nil {
+		t.Fatalf("unset = %q, %v", id, err)
+	}
+	if err := r.SetStatusBoardMessage(ctx, "1180000000000000001"); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := r.StatusBoardMessage(ctx); id != "1180000000000000001" || err != nil {
+		t.Fatalf("after set = %q, %v", id, err)
+	}
+}

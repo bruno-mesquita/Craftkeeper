@@ -84,6 +84,15 @@ it streams into a temporary file that is renamed into `mods/` only after the che
 256 KiB) so the CSP keeps `img-src 'self' data:`. Mods are third-party code that runs in the
 game container with its restrictions (D21); the panel cannot vouch for them (D64–D67).
 
+## Discord status board
+
+When `DISCORD_STATUS_WEBHOOK` is set, the panel sends one message a minute to Discord: server
+names, game/version, status, player counts and `public_host:port`. Nothing else leaves the
+host, and nothing is read back except the message ID. The URL is accepted only on Discord's
+hosts with the webhook path shape; redirects are not followed. It holds the webhook token, so
+it is never logged, and errors drop it (`*url.Error` repeats the URL). Names are escaped as
+markdown and the message disables every mention (`allowed_mentions.parse = []`).
+
 ## Modpacks (Modrinth, CurseForge)
 
 The panel only reads catalog metadata (`api.modrinth.com`, `api.curseforge.com`); the game image
