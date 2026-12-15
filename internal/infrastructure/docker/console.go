@@ -30,7 +30,7 @@ const (
 // Container lifecycle events the console follows (docs/WEBSOCKET.md, server.status).
 var eventsFilter = url.Values{
 	"filters": {`{"type":["container"],"label":["` + LabelManaged + `=` + managedLabelValue + `"],` +
-		`"event":["start","die","stop","restart","destroy","health_status"]}`},
+		`"event":["start","die","stop","restart","destroy","health_status","oom"]}`},
 }.Encode()
 
 // FollowLogs calls emit with each output line of a server's container, after checking that

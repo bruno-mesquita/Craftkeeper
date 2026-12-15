@@ -9,7 +9,7 @@ const GROUPS = [
   ['Sign-in', { 'auth.setup': 'Setup completed', 'auth.login': 'Sign in', 'auth.logout': 'Sign out', 'auth.password_change': 'Password changed' }],
   ['Server', {
     'server.create': 'Server created', 'server.update': 'Server edited', 'server.start': 'Start', 'server.stop': 'Stop',
-    'server.restart': 'Restart', 'server.kill': 'Kill', 'server.delete': 'Server deleted', 'server.crash_loop': 'Stopped after crashes',
+    'server.restart': 'Restart', 'server.kill': 'Kill', 'server.delete': 'Server deleted', 'server.crash_loop': 'Stopped after crashes', 'server.oom': 'Out of memory',
     'server.version_change': 'Version changed', 'server.migrate': 'Container migrated', 'container.delete': 'Orphan container removed',
   }],
   ['Console', { 'server.console_command': 'Console command' }],

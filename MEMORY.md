@@ -580,3 +580,8 @@ Plano: `~/.claude/plans/vamos-add-um-lugar-expressive-waffle-of-f05f9b11-223e-40
 - **Ação:** subir `memory_mb` do servidor (aba Resources) para 8192 (host 14 GiB). **Não mexido no código:**
   reduzir `MaxRAMPercentage` (75 → 65–70, D21) fica opcional, só se o problema voltar ou outros servidores
   sofrerem do mesmo.
+- **Detecção (2026-12-15):** `eventsFilter` passou a incluir `oom`; `servers.Service.observeOOM`
+  (`crashguard.go`) grava audit `server.oom` (sem usuário, alvo `<nome>: <n> MB limit`) + `slog.Warn`.
+  Rótulo "Out of memory" em `activity.js`; `docs/API.md` lista a ação. Teste: `TestOOMEventIsAudited`.
+  **Não verificado ao vivo:** que o Docker 29 emite `oom` quando só o `java` (filho) é morto — conferir
+  no próximo OOM real (`sudo docker events --filter event=oom`).

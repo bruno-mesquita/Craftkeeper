@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"strconv"
 	"testing"
 	"time"
 
@@ -203,5 +204,24 @@ func TestRunObservesOnlyStartEvents(t *testing.T) {
 	}
 	if e.stops() != 0 {
 		t.Fatalf("stops = %d", e.stops())
+	}
+}
+
+func TestOOMEventIsAudited(t *testing.T) {
+	e := newCrashEnv(t)
+	ctx := context.Background()
+
+	// An event from a container that is not the server's own is ignored.
+	e.svc.observeOOM(ctx, domain.ContainerEvent{ContainerID: "other", ServerID: e.v.ID, Action: "oom"}, discard)
+	if events, _ := e.auditDB.List(ctx, domain.AuditFilter{Limit: 5, Action: domain.AuditServerOOM}); len(events) != 0 {
+		t.Fatalf("audited a foreign container: %+v", events)
+	}
+
+	e.svc.observeOOM(ctx, domain.ContainerEvent{ContainerID: e.v.ContainerID, ServerID: e.v.ID, Action: "oom"}, discard)
+	events, _ := e.auditDB.List(ctx, domain.AuditFilter{Limit: 1})
+	want := "Modded: " + strconv.Itoa(e.v.MemoryMB) + " MB limit"
+	if len(events) != 1 || events[0].Action != domain.AuditServerOOM || events[0].UserID != "" ||
+		events[0].Target != want || events[0].ServerID != e.v.ID || !events[0].Success {
+		t.Fatalf("audit = %+v, want target %q", events, want)
 	}
 }

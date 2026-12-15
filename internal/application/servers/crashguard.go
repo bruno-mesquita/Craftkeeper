@@ -35,8 +35,11 @@ func (s *Service) Run(ctx context.Context, events EventSource, log *slog.Logger)
 		connected := false
 		err := events.WatchEvents(ctx, func(ev domain.ContainerEvent) {
 			connected = true
-			if ev.Action == "start" {
+			switch ev.Action {
+			case "start":
 				s.observeStart(ctx, ev, log)
+			case "oom":
+				s.observeOOM(ctx, ev, log)
 			}
 		})
 		if ctx.Err() != nil {
@@ -55,6 +58,18 @@ func (s *Service) Run(ctx context.Context, events EventSource, log *slog.Logger)
 		}
 		retry = min(retry*2, maxEventRetry)
 	}
+}
+
+// observeOOM audits a kill by the kernel for exceeding the container memory limit. Docker
+// emits the event for any process of the container, so it also covers the game process being
+// killed while the container's init survives (the container then exits with 255, not 137).
+func (s *Service) observeOOM(ctx context.Context, ev domain.ContainerEvent, log *slog.Logger) {
+	x, err := s.repo.ByID(ctx, ev.ServerID)
+	if err != nil || x.ContainerID == "" || x.ContainerID != ev.ContainerID {
+		return
+	}
+	log.Warn("server killed: out of memory", "server_id", x.ID, "memory_mb", x.MemoryMB)
+	s.record(ctx, Actor{}, domain.AuditServerOOM, x.ID, x.Name+": "+strconv.Itoa(x.MemoryMB)+" MB limit", true)
 }
 
 // observeStart counts an automatic restart of a known server's container and stops the server

@@ -28,6 +28,10 @@ const (
 	// kept crashing; the target is "<server name>: <n> restarts".
 	AuditServerCrashLoop = "server.crash_loop"
 
+	// AuditServerOOM is recorded without a user when the kernel kills a server's process for
+	// exceeding the container memory limit; the target is "<server name>: <n> MB limit".
+	AuditServerOOM = "server.oom"
+
 	// AuditServerVersionChange targets "<server name>: <old version> → <new version>".
 	AuditServerVersionChange = "server.version_change"
 	// AuditServerMigrate is no longer recorded: it marks the one-time recreation of containers
@@ -82,7 +86,7 @@ const (
 var AuditActions = []string{
 	AuditSetupCompleted, AuditLogin, AuditLogout, AuditPasswordChanged,
 	AuditServerCreate, AuditServerUpdate, AuditServerStart, AuditServerStop, AuditServerRestart,
-	AuditServerKill, AuditServerDelete, AuditServerCrashLoop, AuditServerVersionChange, AuditServerMigrate, AuditConsoleCommand,
+	AuditServerKill, AuditServerDelete, AuditServerCrashLoop, AuditServerOOM, AuditServerVersionChange, AuditServerMigrate, AuditConsoleCommand,
 	AuditWorldReset, AuditWorldImport,
 	AuditContainerDelete, AuditModpackConfigure, AuditModpackInstall, AuditModpackUpdate, AuditCurseForgeKey, AuditPublicAddress,
 	AuditFileUpload, AuditFileWrite, AuditFileMkdir, AuditFileRename, AuditFileDelete, AuditFileExtract,

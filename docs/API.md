@@ -182,7 +182,7 @@ server). `server_name` is the server's **current** name, `null` once it is delet
 Audit actions: `auth.setup`, `auth.login`, `auth.logout`, `auth.password_change`,
 `server.create`, `server.update`, `server.start`, `server.stop`, `server.restart`,
 `server.kill`, `server.delete` (target: server name), `server.crash_loop` (no user; see
-Servers), `server.version_change`, `server.migrate` (historical: containers recreated once after the rename to Craftkeeper), `world.reset`, `world.import` (see World), `server.console_command` (target: the command typed in the console, at most 200
+Servers), `server.oom` (no user; the kernel killed the server for exceeding its memory limit; target: `<name>: <n> MB limit`), `server.version_change`, `server.migrate` (historical: containers recreated once after the rename to Craftkeeper), `world.reset`, `world.import` (see World), `server.console_command` (target: the command typed in the console, at most 200
 bytes; commands the panel sends itself for backups and player lists are not recorded as
 console commands), `container.delete`, `modpack.*`, `file.*`, `backup.*`, `whitelist.*`,
 `player.*`, `ip.*` (see their sections).
