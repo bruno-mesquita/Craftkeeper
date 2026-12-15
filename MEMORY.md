@@ -563,3 +563,20 @@ Plano: `~/.claude/plans/vamos-add-um-lugar-expressive-waffle-of-f05f9b11-223e-40
   `sqlite/settings_test.go`.
 - **Testado:** `sudo make check` passou (2026-12-11; binário 14,3 MB).
 - **Verificado de verdade (usuário, 2026-12-11):** webhook no `config.env`, `sudo make deploy`, mensagem apareceu no canal do Discord.
+
+## Incidente: OOM do cgroup em modpack Fabric (2026-12-13)
+
+- **Sintoma:** servidor do modpack (Fabric 1.18.2, ~6 GB de limite) reiniciou 5× em 13/12 e 1× em 12/12 sem
+  ninguém pedir. Docker: `exitCode=255`, `manualRestart=false`, `OOMKilled=false`; log do jogo cortado no meio,
+  sem `hs_err`, sem `crash-reports/`.
+- **Causa (confirmada pelo usuário via `journalctl -k`, 2026-12-15):** `Memory cgroup out of memory: Killed
+  process (java) anon-rss:6267476kB`. O kernel mata o `java` (filho); o `mc-server-runner` (PID 1 do itzg)
+  sai com 255, então o Docker **não** marca `OOMKilled`. Heap = 75% do limite deixa só 25% para metaspace,
+  buffers nativos (Netty/Krypton), threads e GC — pouco para modpack pesado, e estoura quando jogador entra.
+- **Como diagnosticar daqui em diante:** `dmesg` esvazia; usar `sudo journalctl -k --since <data> | grep
+  "Memory cgroup out of memory"`. `OOMKilled=false` + exit 255 + log cortado = suspeitar de OOM do filho.
+  `State.ExitCode` de container rodando é sempre 0 — o exit real está em `journalctl -u docker` (`restarting
+  container ... exitCode=`).
+- **Ação:** subir `memory_mb` do servidor (aba Resources) para 8192 (host 14 GiB). **Não mexido no código:**
+  reduzir `MaxRAMPercentage` (75 → 65–70, D21) fica opcional, só se o problema voltar ou outros servidores
+  sofrerem do mesmo.
