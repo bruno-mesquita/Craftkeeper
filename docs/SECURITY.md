@@ -54,6 +54,12 @@ numbers (`Dnn`) refer to [`../MEMORY.md`](../MEMORY.md).
 - A container that disappeared or changed labels is only forgotten, never touched (D23).
 - Game containers: run as the panel's uid:gid (never root), `CapDrop ALL`, `no-new-privileges`,
   no swap, PID limit 2048, bounded logs, default bridge network (D21).
+- Exception, only for servers with auto-pause on (D77): the image's wake-up listener (`knockd`)
+  sniffs the game port and gets raw sockets from its file capability, so those containers get
+  `CapAdd NET_RAW` and run **without** `no-new-privileges` (a file capability is ignored under
+  it). Still non-root with every other capability dropped; the trade-off is that set-uid programs
+  of the image (e.g. `sudo`) could become uid 0 inside the container, with no capability but
+  `NET_RAW`. Off by default, turned on per server.
 - Images are pinned by digest, so the daemon verifies their content (D19, D45).
 
 ## Filesystem

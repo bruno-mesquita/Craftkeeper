@@ -105,6 +105,7 @@ Formato: decisão — motivo — consequência.
 - **D74 · Domínio público do painel por Cloudflare Tunnel + Access** (escolha do usuário, 2026-11-23: só o painel; domínio já na Cloudflare) — sem abrir porta; jogadores seguem como antes. — Túnel gerenciado pelo dashboard (`cloudflared service install <token>`) → `http://127.0.0.1:8090`, `Host` preservado (WS, D29), `SECURE_COOKIE=true`. Sem mudança de código: cabeçalhos de proxy continuam não confiáveis (D55), então **Access é obrigatório** (limite de login vira global). Criar a aplicação Access antes do hostname. Passos em INSTALL.md §8c. Pendente: instalar `cloudflared` (usuário, sudo) e verificar.
 - **D75 · Endpoint de integração com token Bearer** (pedido do usuário, 2026-12-08: dashboard do homelab em `../server-dashboard`) — `GET /api/v1/integration/summary`, só leitura, `INTEGRATION_TOKEN` (≥ 32 chars, vazio = 404) comparado em tempo constante; sessão não abre o endpoint e o token não abre mais nada. Caso de uso `application/integration` (ports próprios: lista de servidores, métricas, jogadores online com timeout de 2 s por servidor; métricas/jogadores são best effort). Sem audit (polling). Sem migration.
 - **D76 · Status board no Discord via webhook** (escolha do usuário, 2026-12-11: amigos veem os servidores e como entrar sem acesso ao painel; opção "dentro do painel" em vez de script + timer) — uma mensagem fixa editada a cada 1 min (`PATCH /webhooks/{id}/{token}/messages/{msg}`), nova só se a antiga sumir (404). Sem bot, sem porta aberta, nada lido do Discord além do ID. — `DISCORD_STATUS_WEBHOOK` (vazio = desligado; só hosts do Discord + formato do path; nunca logado, erros sem URL). `application/statusboard` (lê `integration.Summary` + `public_host`; esconde `creating`/`create_failed`; online/starting/offline) → `domain.StatusBoard` → `infrastructure/discord` (embed único, markdown escapado, `allowed_mentions` vazio, timestamp do embed = liveness). ID da mensagem em `settings.status_board_message_id` (sem migration). Log só em transição falha/recuperado. Adianta parte da Fase 10 (sem eventos de crash/join ainda).
+- **D77 · Auto-pause por servidor, pelo itzg** (pedido do usuário, 2026-12-20: servidor pausa vazio e acorda sozinho ao conectar; escolhas: opção por servidor aceitando a exceção à D21, pausa após 1 h vazio = padrão do itzg, Discord só no status board) — `ENABLE_AUTOPAUSE=TRUE` + `MAX_TICK_TIME=-1` (`minecraftEnv`); o `knockd` da imagem tem `cap_net_raw+ep`, então esses containers ganham `CapAdd NET_RAW` e ficam **sem** `no-new-privileges` (resto da D21 igual). RCON segue off: o `save-all` do `pause.sh` falha calado, o autosave de 5 min já salvou. Pausar congela, **não libera RAM**. — `servers.auto_pause` (migration `0008`), `PUT /servers/{id}/auto-pause` → `servers.SetAutoPause` (parado; recria via `swapContainer`, sem limpar crash; audit `server.auto_pause`). "Pausado" **não** é status novo: `View.Paused` = `auto_pause` + `running` + `/data/.paused` regular (`ServerDirs.Paused`, `os.Root`); o entrypoint apaga marcador velho a cada start. Ping acordaria o jogo: `players.Online` pausado responde 0/`max-players` sem ping (integração e Discord herdam). `servers.Wake` (dial na porta via `Pinger.Knock`, espera o marcador sumir, ≤ 10 s, best effort) antes de `Stop`/`Restart`/`Delete` e em `console.send` (cobre backup online e Players). Discord: estado `asleep` (💤). UI: aba Resources "Pause when empty", badge "Asleep". Servidor com scripts de modpack próprios (`.craftkeeper-modpack`) não passa pelo `/start` do itzg: o auto-pause não roda nele.
 
 ---
 
@@ -585,3 +586,24 @@ Plano: `~/.claude/plans/vamos-add-um-lugar-expressive-waffle-of-f05f9b11-223e-40
   Rótulo "Out of memory" em `activity.js`; `docs/API.md` lista a ação. Teste: `TestOOMEventIsAudited`.
   **Não verificado ao vivo:** que o Docker 29 emite `oom` quando só o `java` (filho) é morto — conferir
   no próximo OOM real (`sudo docker events --filter event=oom`).
+
+## Auto-pause (2026-12-20)
+
+- **Implementado:** D77. Domínio (`Server.AutoPause`, `ContainerSpec.AutoPause`, `PausedFile`, `BoardAsleep`,
+  `AuditServerAutoPause`), migration `0008_server_auto_pause`, `sqlite.Servers`, `servers.SetAutoPause`/`Wake`/
+  `View.Paused`, `docker.Runtime.Create` (CapAdd/SecurityOpt + `rm -f /data/.paused` no entrypoint),
+  `filesystem.ServerDirs.Paused`, `minecraft.Pinger.Knock` (injetado como `servers.Config.Knock`), console,
+  players, statusboard, discord, HTTP (`PUT /auto-pause`, `auto_pause`/`paused` no Server e na integração).
+  UI: `resources-manager.js`, `statusBadge` em `server-actions.js`, server page relê o servidor a cada 3 s
+  quando `auto_pause` e `running` (pausar/acordar não gera evento Docker). Docs: API, SECURITY, ARCHITECTURE,
+  CONFIGURATION.
+- **Testes escritos:** `servers/autopause_test.go` (recria parado, recusa rodando, desfaz falha, `Paused`,
+  acorda antes do stop, knock falho não trava), `console` (send acorda), `filesystem` (`Paused`: arquivo,
+  symlink, diretório, id inválido), `docker` (`TestCreateAutoPausePolicy`, entrypoint), `sqlite` (round-trip),
+  `statusboard`/`discord` (asleep), contrato `TestAutoPauseContract` (CSRF, 422, 409, `paused`, online sem ping).
+- **Testado:** `make check` (sem sudo; Docker acessível ao usuário nesta sessão) passou: gofmt, vet, 28 pacotes
+  ok, build (2026-12-20). O `tee` falhou em `.cache/last-run.log` (arquivo do root de um `sudo make` antigo).
+- **Não verificado ao vivo:** deploy + ligar no Create Astral (recria o container; pedir autorização), conferir
+  `docker inspect` (CapAdd NET_RAW, sem no-new-privileges), log "Autopause functionality enabled" sem "Failed
+  to start knockd", `max-tick-time=-1`, pausa após 10 min sem ninguém, 💤 no Discord, acordar ao conectar, stop
+  pausado acordando antes. Que o SYN do dial em `127.0.0.1:<porta>` (docker-proxy) acorda o `knockd` na `eth0`.

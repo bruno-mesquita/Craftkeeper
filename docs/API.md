@@ -182,7 +182,7 @@ server). `server_name` is the server's **current** name, `null` once it is delet
 Audit actions: `auth.setup`, `auth.login`, `auth.logout`, `auth.password_change`,
 `server.create`, `server.update`, `server.start`, `server.stop`, `server.restart`,
 `server.kill`, `server.delete` (target: server name), `server.crash_loop` (no user; see
-Servers), `server.oom` (no user; the kernel killed the server for exceeding its memory limit; target: `<name>: <n> MB limit`), `server.version_change`, `server.migrate` (historical: containers recreated once after the rename to Craftkeeper), `world.reset`, `world.import` (see World), `server.console_command` (target: the command typed in the console, at most 200
+Servers), `server.oom` (no user; the kernel killed the server for exceeding its memory limit; target: `<name>: <n> MB limit`), `server.version_change`, `server.auto_pause` (target: `<name>: on|off`), `server.migrate` (historical: containers recreated once after the rename to Craftkeeper), `world.reset`, `world.import` (see World), `server.console_command` (target: the command typed in the console, at most 200
 bytes; commands the panel sends itself for backups and player lists are not recorded as
 console commands), `container.delete`, `modpack.*`, `file.*`, `backup.*`, `whitelist.*`,
 `player.*`, `ip.*` (see their sections).
@@ -201,7 +201,7 @@ its database; other containers on the host are never listed or touched.
   "status": "running", "failure": "",
   "memory_mb": 2048, "cpu_cores": 1.5, "port": 25601,
   "container_id": "64-char hex", "created_at": "...", "updated_at": "...",
-  "crash": null, "modpack": null
+  "crash": null, "modpack": null, "auto_pause": false, "paused": false
 }
 ```
 `status` is read from Docker on every request, never stored:
@@ -219,6 +219,10 @@ is the exact loader build installed (empty for vanilla); it never changes by its
 `modpack` is the catalog modpack the server runs, or `null` (see Modpacks):
 `{"source": "modrinth"|"curseforge", "project_id", "slug", "version_id", "name", "version_name"}`.
 The pack then sets `loader` and `version`, and `loader_version` is empty (the pack pins it).
+`auto_pause`: the game image freezes the game while nobody plays and wakes it when a player
+connects (see `PUT /servers/{id}/auto-pause`). `paused` is `true` while it is frozen: the status
+stays `running`, nobody is playing, and the panel does not ping the game (the connection would
+wake it). Always `false` without `auto_pause` or when the server is not `running`.
 
 **Crash loop.** Containers restart by themselves after a crash (`unless-stopped`). When the
 restart policy restarts a server's container 3 times within 10 minutes, the panel stops it,
@@ -274,15 +278,28 @@ on the next start.
 `200 Server` · `404` · `409 server_running` · `409 server_busy` (creating) ·
 `409 container_missing` (also `create_failed`) · `422`.
 
+### `PUT /servers/{id}/auto-pause` — auth + CSRF
+Body `{"enabled": bool}` (required). Turns auto-pause on or off for a **stopped** server; it
+applies from the next start. It lives in the container's configuration, so the container is
+replaced like in a version change (same game, port, limits, directory and crash record; any
+failure keeps the old one). The same value as now changes nothing. With auto-pause the game
+freezes 10 minutes after a start without players and 1 hour after the last one leaves, and
+resumes on the next connection attempt (the player's first attempt may time out). The
+container then gets `NET_RAW` and runs without `no-new-privileges` (see SECURITY.md).
+Audit `server.auto_pause`.
+`200 Server` · `404` · `409 server_running` · `409 server_busy` (creating or being replaced) ·
+`409 container_missing` · `422` · `502` · `503`.
+
 ### `POST /servers/{id}/start|stop|restart|kill` — auth + CSRF
-`stop` and `restart` ask the game to save and stop, and kill it after 60 s. `kill` stops it
+`stop` and `restart` ask the game to save and stop, and kill it after 60 s; a `paused` game is
+woken first (at most 10 s) so that it can save. `kill` stops it
 immediately (unsaved changes are lost). Starting a running server or stopping/killing a
 stopped one is not an error.
 `200 Server` · `404` · `409 server_busy` (creating) · `409 container_missing` (also
 `create_failed`) · `409 container_not_managed` · `409 port_in_use` (start) · `502` · `503`.
 
 ### `DELETE /servers/{id}?delete_files=true|false` — auth + CSRF
-Stops the server gracefully, removes its container, then deletes its files and backups
+Stops the server gracefully (waking a `paused` game first), removes its container, then deletes its files and backups
 (`delete_files=true`) or moves them to `servers/.deleted/<id>-<unix time>` and
 `backups/.deleted/<id>-<unix time>` (default), and removes the record. A container that is already gone, or that no longer carries this server's
 labels, is left alone and only forgotten. A `create_failed` server is just forgotten; one
@@ -545,7 +562,9 @@ status request of the client's server list) on `127.0.0.1:<server port>`, 3 s ti
 cached. `200 {"online": int, "max": int, "players": [{"uuid", "name"}]}`. `players` is the
 sample the game shares: vanilla lists at most 12 names and none with
 `hide-online-players=true`, so it may be shorter than `online`; entries that are not real
-players (formatted text, the zero UUID) are dropped. `409 server_not_running` (stopped,
+players (formatted text, the zero UUID) are dropped. A `paused` server is not pinged (that
+would wake it): it answers `{"online": 0, "max": <max-players of server.properties, 0 if
+unreadable>, "players": []}`. `409 server_not_running` (stopped,
 missing, creating…) · `503 game_unreachable` (container running but the game does not answer
 yet, e.g. still loading the world) · `503 docker_unavailable`. Not audited.
 
@@ -778,8 +797,9 @@ Read-only summary for local tools (the homelab dashboard). Authenticated only by
 `Authorization: Bearer <INTEGRATION_TOKEN>` (see `CONFIGURATION.md`); a session cookie does not
 open it and the token opens nothing else. When `INTEGRATION_TOKEN` is not set the endpoint
 answers `404 not_found`. Not audited (read-only, polled).
-Servers are listed like `GET /servers`, with fewer fields. `players` is `null` unless the server
-is `running` and the game answered within 2 s; `container` is `null` when metrics are
+Servers are listed like `GET /servers`, with fewer fields (`paused` included). `players` is `null` unless the server
+is `running` and the game answered within 2 s (a `paused` server reports 0 players without being
+pinged); `container` is `null` when metrics are
 unavailable or the container is missing. `metrics_available` is `false` when Docker cannot be
 reached; the summary is still `200`.
 ```json
@@ -790,7 +810,7 @@ reached; the summary is still `200`.
     {
       "id": "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "name": "Survival", "loader": "fabric", "version": "1.21.1",
       "loader_version": "0.16.9", "status": "running", "port": 25601, "memory_mb": 4096, "cpu_cores": 2,
-      "crash": null, "modpack": null,
+      "crash": null, "modpack": null, "paused": false,
       "players": { "online": 2, "max": 20 },
       "container": { "state": "running", "cpu_percent": 12.5, "memory": { "used_bytes": 0, "limit_bytes": 0 } }
     }

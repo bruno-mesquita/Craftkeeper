@@ -59,7 +59,10 @@ panel did not create — Crafty and its servers — are never listed or touched.
 
 Game servers run `itzg/minecraft-server`, one image per Java version, pinned by digest (D19,
 D45). Container policy is fixed (D21): non-root user, no capabilities, `no-new-privileges`,
-memory/CPU/PID limits, bounded logs, default bridge network.
+memory/CPU/PID limits, bounded logs, default bridge network. Auto-pause (D77, per server) adds
+`NET_RAW` and drops `no-new-privileges` for the image's wake-up listener; the panel reads the
+image's pause marker (`/data/.paused`) to report `paused`, skips pinging a paused game, and
+knocks on its game port to wake it before a stop, restart, delete or console command.
 
 ### WebSocket
 
