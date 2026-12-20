@@ -3,7 +3,7 @@
 Registro vivo de fatos do host, decisões arquiteturais e estado do projeto.
 Atualizar sempre que algo aqui mudar. Spec completa: [`docs/SPEC.md`](docs/SPEC.md).
 
-Última atualização: **2026-12-11**
+Última atualização: **2026-12-20**
 
 ---
 
@@ -106,6 +106,7 @@ Formato: decisão — motivo — consequência.
 - **D75 · Endpoint de integração com token Bearer** (pedido do usuário, 2026-12-08: dashboard do homelab em `../server-dashboard`) — `GET /api/v1/integration/summary`, só leitura, `INTEGRATION_TOKEN` (≥ 32 chars, vazio = 404) comparado em tempo constante; sessão não abre o endpoint e o token não abre mais nada. Caso de uso `application/integration` (ports próprios: lista de servidores, métricas, jogadores online com timeout de 2 s por servidor; métricas/jogadores são best effort). Sem audit (polling). Sem migration.
 - **D76 · Status board no Discord via webhook** (escolha do usuário, 2026-12-11: amigos veem os servidores e como entrar sem acesso ao painel; opção "dentro do painel" em vez de script + timer) — uma mensagem fixa editada a cada 1 min (`PATCH /webhooks/{id}/{token}/messages/{msg}`), nova só se a antiga sumir (404). Sem bot, sem porta aberta, nada lido do Discord além do ID. — `DISCORD_STATUS_WEBHOOK` (vazio = desligado; só hosts do Discord + formato do path; nunca logado, erros sem URL). `application/statusboard` (lê `integration.Summary` + `public_host`; esconde `creating`/`create_failed`; online/starting/offline) → `domain.StatusBoard` → `infrastructure/discord` (embed único, markdown escapado, `allowed_mentions` vazio, timestamp do embed = liveness). ID da mensagem em `settings.status_board_message_id` (sem migration). Log só em transição falha/recuperado. Adianta parte da Fase 10 (sem eventos de crash/join ainda).
 - **D77 · Auto-pause por servidor, pelo itzg** (pedido do usuário, 2026-12-20: servidor pausa vazio e acorda sozinho ao conectar; escolhas: opção por servidor aceitando a exceção à D21, pausa após 1 h vazio = padrão do itzg, Discord só no status board) — `ENABLE_AUTOPAUSE=TRUE` + `MAX_TICK_TIME=-1` (`minecraftEnv`); o `knockd` da imagem tem `cap_net_raw+ep`, então esses containers ganham `CapAdd NET_RAW` e ficam **sem** `no-new-privileges` (resto da D21 igual). RCON segue off: o `save-all` do `pause.sh` falha calado, o autosave de 5 min já salvou. Pausar congela, **não libera RAM**. — `servers.auto_pause` (migration `0008`), `PUT /servers/{id}/auto-pause` → `servers.SetAutoPause` (parado; recria via `swapContainer`, sem limpar crash; audit `server.auto_pause`). "Pausado" **não** é status novo: `View.Paused` = `auto_pause` + `running` + `/data/.paused` regular (`ServerDirs.Paused`, `os.Root`); o entrypoint apaga marcador velho a cada start. Ping acordaria o jogo: `players.Online` pausado responde 0/`max-players` sem ping (integração e Discord herdam). `servers.Wake` (dial na porta via `Pinger.Knock`, espera o marcador sumir, ≤ 10 s, best effort) antes de `Stop`/`Restart`/`Delete` e em `console.send` (cobre backup online e Players). Discord: estado `asleep` (💤). UI: aba Resources "Pause when empty", badge "Asleep". Servidor com scripts de modpack próprios (`.craftkeeper-modpack`) não passa pelo `/start` do itzg: o auto-pause não roda nele.
+- **D78 · Restart diário por servidor** (pedido do usuário, 2026-12-20: modpacks acumulam memória; escolhas: todo dia num horário, reinicia mesmo com jogadores, avisos 5 min / 1 min / 10 s) — host em UTC, então o fuso (IANA) vem do navegador e é gravado com o horário; `time/tzdata` embutido (fallback do `LoadLocation`). — Tabela `restart_schedules` (migration `0009`: `enabled`, `minute` 0–1439, `timezone`, `next_run_at`; hora/fuso mantidos com a agenda off). `application/restarts` (novo pacote: depende de `servers`, `console`, `backups`): ticker 1 min, olha `next_run_at ≤ agora + 5 min + 1 tick` e conta exatamente até o horário (atrasado → 5 min cheios a partir de agora); `tellraw` amarelo em inglês (`domain.TellrawCommand`, consolidado com os avisos de backup); antes de cada aviso e do restart confere agenda inalterada + `running` (senão pula o dia); restart = `servers.Restart` sem usuário (audit `server.restart`, acorda pausado), com `WithoutCancel`. Durante a contagem segura o servidor por `backups.Hold` (`opHold`: backup/restore/Protect → `409 server_busy`, agendado tenta no próximo tick); backup em andamento adia a contagem. Não começou até 30 min depois → pula para amanhã. `AdvanceNextRun` é compare-and-set (agenda trocada durante a contagem prevalece). API `GET/PUT /servers/{id}/restart-schedule`, audit `server.restart_schedule`. UI: seção "Daily restart" na aba Resources (qualquer status).
 
 ---
 
@@ -136,7 +137,7 @@ Formato: decisão — motivo — consequência.
 | 7 | Game installers (Vanilla, Fabric, Forge, NeoForge; Paper/Purpur fora por escolha do usuário) | ✅ implementada, testada e verificada com servidor real (2026-11-17) | ver Fase 7 abaixo |
 | 8 | Pronto para produção (crash loop, HTTPS, deploy) | 🚧 crash loop testado e verificado com servidor real; instalado + HTTPS no ar (2026-12-04); falta conferir admin/WS, reboot e `make deploy` | ver Fase 8 abaixo |
 | 9 | Console e eventos (histórico, busca, logs antigos, Activity) | ✅ implementada, testada e verificada (2026-11-18) | ver Fase 9 abaixo |
-| 10 | Tarefas agendadas + webhook Discord | ⏸️ opcional (pulada a pedido do usuário, 2026-11-18); status board no Discord feito à parte (D76, 2026-12-11) | ver "Roadmap pós-Fase 7" abaixo |
+| 10 | Tarefas agendadas + webhook Discord | ⏸️ opcional (pulada a pedido do usuário, 2026-11-18); status board no Discord feito à parte (D76, 2026-12-11); restart diário feito à parte (D78, 2026-12-20) | ver "Roadmap pós-Fase 7" abaixo |
 | 11 | Trocar versão/loader, mundos, operadores | ✅ implementada, testada e verificada (2026-11-18) | ver Fase 11 abaixo |
 | 12 | Mods via Modrinth | ✅ implementada, testada e verificada com servidor real (confirmado pelo usuário em 2026-12-04) | ver Fase 12 abaixo |
 | 12.1 | Modpacks do Modrinth/CurseForge (busca, criação, update) | ✅ implementada, testada e verificada com servidor real (confirmado pelo usuário em 2026-12-04) | ver "Modpacks de catálogo" abaixo |
@@ -607,3 +608,23 @@ Plano: `~/.claude/plans/vamos-add-um-lugar-expressive-waffle-of-f05f9b11-223e-40
   `docker inspect` (CapAdd NET_RAW, sem no-new-privileges), log "Autopause functionality enabled" sem "Failed
   to start knockd", `max-tick-time=-1`, pausa após 10 min sem ninguém, 💤 no Discord, acordar ao conectar, stop
   pausado acordando antes. Que o SYN do dial em `127.0.0.1:<porta>` (docker-proxy) acorda o `knockd` na `eth0`.
+
+## Restart diário (2026-12-20)
+
+- **Implementado:** D78. `domain/restart.go` (`RestartSchedule`, `ParseTimeOfDay`, `FormatTimeOfDay`, `LoadTimezone`,
+  `NextDailyRun`), `domain.TellrawCommand` (backups passaram a usar), audit `server.restart_schedule`; migration
+  `0009_restart_schedules`; `sqlite.RestartSchedules`; `backups.Hold`; `application/restarts`; `presentation/http/restarts.go`
+  + rotas; `main.go` (goroutine que termina antes de backups/console). Frontend: `resources-manager.js` (seção "Daily
+  restart"), rótulo em `activity.js`. `make css` sem mudança. Docs: API.md, ARCHITECTURE.md.
+- **Testes escritos:** `domain/restart_test.go` (HH:MM, fusos válidos/recusados, próximo horário com virada de ano e
+  horário de verão de Nova York, `TellrawCommand`), `sqlite/restarts_test.go` (padrão off, round-trip, due, CAS, cascade),
+  `backups` (`TestHoldKeepsBackupsAway`), `restarts/service_test.go` (relógio falso: contagem exata, ainda não devido,
+  início atrasado com 5 min cheios, perdido > 30 min, servidor parado/crashed/starting/unknown, parado durante a contagem,
+  agenda trocada cancela, backup em andamento adia e depois reinicia, aviso falho não impede, shutdown no meio mantém
+  devido, uma contagem por servidor), contrato `TestRestartScheduleContract`.
+- **Testado:** gofmt + `go vet ./...` + testes dos pacotes afetados (`domain`, `restarts`, `backups`, `sqlite`, `http`)
+  passaram no container Go (Docker acessível sem sudo nesta sessão); `go test -race` em `restarts` e `backups` passou
+  (primeira vez que `-race` roda no projeto). JS: `node --check`.
+- **Não verificado ao vivo:** deploy + ligar num servidor real e conferir os 3 avisos no chat, o restart no horário, o
+  `server.restart` sem usuário no Activity e o "Next restart" na UI.
+

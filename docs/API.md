@@ -182,7 +182,7 @@ server). `server_name` is the server's **current** name, `null` once it is delet
 Audit actions: `auth.setup`, `auth.login`, `auth.logout`, `auth.password_change`,
 `server.create`, `server.update`, `server.start`, `server.stop`, `server.restart`,
 `server.kill`, `server.delete` (target: server name), `server.crash_loop` (no user; see
-Servers), `server.oom` (no user; the kernel killed the server for exceeding its memory limit; target: `<name>: <n> MB limit`), `server.version_change`, `server.auto_pause` (target: `<name>: on|off`), `server.migrate` (historical: containers recreated once after the rename to Craftkeeper), `world.reset`, `world.import` (see World), `server.console_command` (target: the command typed in the console, at most 200
+Servers), `server.oom` (no user; the kernel killed the server for exceeding its memory limit; target: `<name>: <n> MB limit`), `server.version_change`, `server.auto_pause` (target: `<name>: on|off`), `server.restart_schedule` (target: `<name>: <HH:MM> <time zone>` or `<name>: off`; the daily restart itself is a `server.restart` without a user), `server.migrate` (historical: containers recreated once after the rename to Craftkeeper), `world.reset`, `world.import` (see World), `server.console_command` (target: the command typed in the console, at most 200
 bytes; commands the panel sends itself for backups and player lists are not recorded as
 console commands), `container.delete`, `modpack.*`, `file.*`, `backup.*`, `whitelist.*`,
 `player.*`, `ip.*` (see their sections).
@@ -289,6 +289,27 @@ container then gets `NET_RAW` and runs without `no-new-privileges` (see SECURITY
 Audit `server.auto_pause`.
 `200 Server` · `404` · `409 server_running` · `409 server_busy` (creating or being replaced) ·
 `409 container_missing` · `422` · `502` · `503`.
+
+### `GET /servers/{id}/restart-schedule` — auth
+`200 RestartSchedule`:
+`{"enabled": bool, "time": "HH:MM"|null, "timezone": string|null, "next_run_at": RFC3339|null}`.
+`time` and `timezone` are `null` for a server whose schedule was never set; they are kept
+while it is off. `next_run_at` is `null` while it is off. `404`.
+
+### `PUT /servers/{id}/restart-schedule` — auth + CSRF
+Body `{"enabled": bool, "time": "HH:MM", "timezone": "<IANA name>"}` (all required; 24-hour
+`time`, `timezone` such as `America/Sao_Paulo`; the host runs in UTC, so the client sends its
+own zone). Allowed in any status. Every day at `time` in `timezone`, a **running** server
+gets chat warnings (`tellraw`, yellow, English) 5 minutes, 1 minute and 10 seconds before, then
+a `restart` like `POST /servers/{id}/restart` (the game saves; a `paused` game is woken first),
+recorded as `server.restart` without a user. A server not running at warning or restart time
+is left alone until the next day. During the countdown no backup, restore or protected change
+of the server starts (`409 server_busy`; scheduled backups run after); a backup or restore
+already running delays the countdown until it ends. A countdown that cannot start within
+30 minutes of `time` (panel down, long backup) is skipped until the next day; one starting
+late still gives the full 5 minutes. Saving the schedule cancels a countdown in progress.
+Audit `server.restart_schedule`.
+`200 RestartSchedule` · `404` · `422` (`enabled`, `time`, `timezone`).
 
 ### `POST /servers/{id}/start|stop|restart|kill` — auth + CSRF
 `stop` and `restart` ask the game to save and stop, and kill it after 60 s; a `paused` game is

@@ -43,6 +43,7 @@ runtime, repositories, version sources and the WebSocket adapter.
 | Console and live status | `console` | `docker` (logs, attach, events) | `websocket` |
 | File manager | `files` | `filesystem` (`os.Root`, zip) | `http` |
 | Backups | `backups` | `filesystem` (zip, staging), `sqlite` | `http` |
+| Daily restart | `restarts` (warns through `console`, holds the server through `backups.Hold`, restarts through `servers`) | `sqlite` (restart schedules) | `http` |
 | Mods (Modrinth) | `mods` | `modrinth` (API + CDN over HTTPS, SHA-512 check), `filesystem` | `http` |
 | Modpacks (Modrinth, CurseForge) | `modpacks` (+ `maintenance.ChangeModpack`, `servers.ChangeModpack`) | `modrinth`, `curseforge` (metadata over HTTPS), `sqlite` (settings: CurseForge key) | `http` |
 | Integration summary | `integration` | — (reads `servers`, `monitoring`, `players`) | `http` (Bearer token) |
@@ -92,6 +93,9 @@ Long-lived goroutines have one owner and stop through `context` cancellation:
 
 - `console.Service.Run` — Docker event loop for the process lifetime; log feeds per viewer.
 - `backups.Service.Run` — schedule ticker (1 min); backup jobs tracked by a `WaitGroup`.
+- `restarts.Service.Run` — daily restart ticker (1 min); one countdown goroutine per due server,
+  tracked by a `WaitGroup` and cancelled with `Run`'s context (a restart already asked of Docker
+  finishes). It ends before the backups and the console it uses.
 - WebSocket connections — reader and writer per connection, owned by the hub.
 
 On shutdown (`SIGINT`/`SIGTERM`) `main.go` stops the HTTP servers, then the WebSocket hub,
