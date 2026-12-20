@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -60,7 +61,7 @@ func NewService(f Files, s Servers, c Console, accounts Accounts, pinger Pinger,
 }
 
 // Online asks the running game who is connected. A game still loading its world does not
-// answer yet: ErrGameUnreachable.
+// answer yet: ErrGameUnreachable. A paused game is not asked (see pausedPlayers).
 func (s *Service) Online(ctx context.Context, id string) (domain.OnlinePlayers, error) {
 	srv, err := s.servers.Get(ctx, id)
 	if err != nil {
@@ -73,11 +74,27 @@ func (s *Service) Online(ctx context.Context, id string) (domain.OnlinePlayers, 
 	default:
 		return domain.OnlinePlayers{}, domain.ErrServerNotRunning
 	}
+	if srv.Paused {
+		return s.pausedPlayers(id), nil
+	}
 	o, err := s.pinger.Status(ctx, srv.Port)
 	if err != nil {
 		return domain.OnlinePlayers{}, fmt.Errorf("%w: %v", domain.ErrGameUnreachable, err)
 	}
 	return o, nil
+}
+
+// pausedPlayers answers for a game that auto-pause froze, without pinging it (the connection
+// would wake it): nobody is playing, and the maximum comes from server.properties (0 when
+// it cannot be read).
+func (s *Service) pausedPlayers(id string) domain.OnlinePlayers {
+	o := domain.OnlinePlayers{Players: []domain.Player{}}
+	if props, err := s.read(id, domain.PropertiesFile); err == nil {
+		if v, ok := domain.PropertyValue(props.Content, "max-players"); ok {
+			o.Max, _ = strconv.Atoi(strings.TrimSpace(v))
+		}
+	}
+	return o
 }
 
 // Lists is what the Players tab shows.

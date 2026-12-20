@@ -16,6 +16,15 @@ export const STATUS = {
   create_failed: { label: 'Create failed', tone: 'text-danger border-danger/40' },
 };
 
+const ASLEEP = { label: 'Asleep', tone: 'text-primary border-primary/40' };
+
+// statusBadge is the label and tone of a server's status. A running server whose game
+// auto-pause froze shows as asleep (a player connecting wakes it).
+export function statusBadge(s) {
+  if (s.paused && s.status === 'running') return ASLEEP;
+  return STATUS[s.status] ?? STATUS.unknown;
+}
+
 // How often a page re-reads a server that is still being created.
 export const CREATING_POLL_MS = 3000;
 

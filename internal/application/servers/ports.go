@@ -57,6 +57,8 @@ type DataDirs interface {
 	Path(id string) (string, error)
 	Remove(id string) error
 	Archive(id string) error
+	// Paused reports whether the game image froze the server's game (domain.PausedFile).
+	Paused(id string) (bool, error)
 }
 
 type AuditRecorder interface {

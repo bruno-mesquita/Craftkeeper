@@ -31,6 +31,10 @@ type Server struct {
 	// The catalog modpack the server runs (zero for none). It sets Loader and Version.
 	Modpack ModpackRef
 
+	// AutoPause makes the game image freeze the game while nobody plays and resume it when a
+	// player connects (see PausedFile). It lives in the container's configuration.
+	AutoPause bool
+
 	// Set when the panel stopped the server because it kept crashing (crash loop); cleared by
 	// the next start or restart through the panel.
 	CrashedAt     time.Time // zero: no crash recorded
@@ -173,6 +177,9 @@ type ContainerSpec struct {
 	Port          int      // host TCP port published for the game
 	MemoryMB      int
 	CPUMillicores int
+	// AutoPause relaxes the fixed isolation just enough for the game image's wake-up listener
+	// (knockd): it needs raw sockets, granted through its file capability.
+	AutoPause bool
 }
 
 // ServerCounts summarizes servers by status for the dashboard.

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -165,9 +166,41 @@ func TestCreateContainerPolicy(t *testing.T) {
 	mustJSON("ports", hc["PortBindings"], `{"25565/tcp":[{"HostIp":"0.0.0.0","HostPort":"25601"}]}`)
 	mustJSON("cap drop", hc["CapDrop"], `["ALL"]`)
 	mustJSON("security", hc["SecurityOpt"], `["no-new-privileges"]`)
+	mustJSON("cap add", hc["CapAdd"], `null`)
+	if cmd, _ := got["Cmd"].([]any); len(cmd) != 1 || !strings.HasPrefix(cmd[0].(string), "rm -f /data/.paused\n") {
+		t.Errorf("cmd = %v: a leftover pause marker must be removed first", got["Cmd"])
+	}
 	mustJSON("logs", hc["LogConfig"], `{"Config":{"max-file":"3","max-size":"10m"},"Type":"json-file"}`)
 	if _, privileged := hc["Privileged"]; privileged {
 		t.Error("Privileged must never be sent")
+	}
+}
+
+// Auto-pause needs raw sockets for the image's wake-up listener, granted by its file
+// capability: NET_RAW in the bounding set and no no-new-privileges. Nothing else changes.
+func TestCreateAutoPausePolicy(t *testing.T) {
+	r, d := newRuntime(t)
+	d.on("POST /containers/create", http.StatusCreated, `{"Id":"`+idRunning+`","Warnings":[]}`)
+	if _, err := r.Create(context.Background(), domain.ContainerSpec{
+		ServerID: serverID, Game: "minecraft", Java: domain.Java17, DataDir: "/var/lib/craftkeeper/servers/" + serverID,
+		Port: 25601, MemoryMB: 2048, CPUMillicores: 1500, AutoPause: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		User       string
+		HostConfig struct {
+			CapDrop, CapAdd, SecurityOpt []string
+			Privileged                   *bool
+		}
+	}
+	if err := json.Unmarshal([]byte(d.bodies["POST /containers/create"]), &got); err != nil {
+		t.Fatal(err)
+	}
+	hc := got.HostConfig
+	if got.User != "998:997" || !slices.Equal(hc.CapDrop, []string{"ALL"}) || !slices.Equal(hc.CapAdd, []string{"NET_RAW"}) ||
+		len(hc.SecurityOpt) != 0 || hc.Privileged != nil {
+		t.Fatalf("auto-pause policy = user %q, %+v", got.User, hc)
 	}
 }
 

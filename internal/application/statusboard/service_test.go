@@ -83,6 +83,8 @@ func TestBoard(t *testing.T) {
 	modpack.Modpack = domain.ModpackRef{Source: domain.ModpackSourceModrinth, Name: "Cobblemon", VersionName: "1.6"}
 	vanilla := server("Vanilla", 25565, domain.StatusCrashed, nil)
 	vanilla.Loader, vanilla.Version = domain.LoaderVanilla, domain.MinecraftLatest
+	asleep := server("Asleep", 25606, domain.StatusRunning, &domain.OnlinePlayers{Online: 0, Max: 10})
+	asleep.Paused = true // auto-pause froze the game
 	sum := fakeSummary{sum: integration.Summary{CollectedAt: collected, Servers: []integration.Server{
 		server("Survival", 25601, domain.StatusRunning, &domain.OnlinePlayers{Online: 2, Max: 20}),
 		server("Loading", 25602, domain.StatusRunning, nil), // game not answering yet
@@ -90,6 +92,7 @@ func TestBoard(t *testing.T) {
 		vanilla,
 		server("New", 25604, domain.StatusCreating, nil),
 		server("Broken", 25605, domain.StatusCreateFailed, nil),
+		asleep,
 	}}}
 	p := &fakePublisher{messages: map[string]domain.StatusBoard{}}
 	if err := newService(sum, p, &fakeSettings{host: "mc.example.com"}).update(context.Background()); err != nil {
@@ -102,6 +105,7 @@ func TestBoard(t *testing.T) {
 		{Name: "Loading", Game: "Fabric 1.21.1", Address: "mc.example.com:25602", State: domain.BoardStarting},
 		{Name: "Pack", Game: "Cobblemon 1.6", Address: "mc.example.com:25603", State: domain.BoardOffline},
 		{Name: "Vanilla", Game: "Vanilla (latest)", Address: "mc.example.com", State: domain.BoardOffline},
+		{Name: "Asleep", Game: "Fabric 1.21.1", Address: "mc.example.com:25606", State: domain.BoardAsleep},
 	}}
 	if got := p.messages["1"]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("board =\n%+v\nwant\n%+v", got, want)

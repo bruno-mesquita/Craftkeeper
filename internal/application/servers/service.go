@@ -28,6 +28,10 @@ type Config struct {
 	// servers ("" = none; the panel then shows the host it is browsed on).
 	PublicHost    func(ctx context.Context) (string, error)
 	SetPublicHost func(ctx context.Context, host string) error
+
+	// Knock opens and closes a connection to a game's host port: the attempt wakes a paused
+	// game (auto-pause).
+	Knock func(ctx context.Context, port int) error
 }
 
 // View is a server with its current status.
@@ -35,6 +39,9 @@ type View struct {
 	domain.Server
 	Status  domain.ServerStatus
 	Failure string // why the creation failed (status create_failed)
+	// Paused: the server runs but auto-pause froze its game until a player connects. Its
+	// status stays running; nobody is playing.
+	Paused bool
 }
 
 // Actor identifies who performs an action, for the audit log.
@@ -196,10 +203,7 @@ func (s *Service) build(ctx context.Context, x *domain.Server) error {
 	if err != nil {
 		return err
 	}
-	cid, err := s.runtime.Create(ctx, domain.ContainerSpec{
-		ServerID: x.ID, Game: x.Game, Java: java, Env: env, DataDir: dir,
-		Port: x.Port, MemoryMB: x.MemoryMB, CPUMillicores: x.CPUMillicores,
-	})
+	cid, err := s.runtime.Create(ctx, containerSpec(*x, java, env, dir))
 	if err != nil {
 		_ = s.dirs.Remove(x.ID)
 		return err
@@ -213,6 +217,14 @@ func (s *Service) build(ctx context.Context, x *domain.Server) error {
 	}
 	*x = created
 	return nil
+}
+
+// containerSpec is what the runtime creates for x.
+func containerSpec(x domain.Server, java string, env []string, dir string) domain.ContainerSpec {
+	return domain.ContainerSpec{
+		ServerID: x.ID, Game: x.Game, Java: java, Env: env, DataDir: dir,
+		Port: x.Port, MemoryMB: x.MemoryMB, CPUMillicores: x.CPUMillicores, AutoPause: x.AutoPause,
+	}
 }
 
 // failureMessage is the reason shown for a failed creation.
@@ -430,6 +442,7 @@ func (s *Service) List(ctx context.Context) ([]View, error) {
 			out[i].Status = domain.StatusUnknown
 		} else if st, ok := byID[x.ContainerID]; ok && st.ServerID == x.ID {
 			out[i].Status = domain.StatusOf(x, st)
+			out[i].Paused = s.paused(x, out[i].Status)
 		}
 	}
 	return out, nil
@@ -468,7 +481,8 @@ func (s *Service) view(ctx context.Context, x domain.Server) (View, error) {
 	st, err := s.runtime.Inspect(ctx, x.ContainerID, x.ID)
 	switch {
 	case err == nil:
-		return View{Server: x, Status: domain.StatusOf(x, st)}, nil
+		status := domain.StatusOf(x, st)
+		return View{Server: x, Status: status, Paused: s.paused(x, status)}, nil
 	case errors.Is(err, domain.ErrContainerMissing), errors.Is(err, domain.ErrNotManaged):
 		return View{Server: x, Status: domain.StatusMissing}, nil
 	case errors.Is(err, domain.ErrDockerUnavailable):
@@ -477,20 +491,81 @@ func (s *Service) view(ctx context.Context, x domain.Server) (View, error) {
 	return View{}, err
 }
 
+// paused tells whether auto-pause froze the game of x, a server in the given status. An
+// unreadable marker counts as awake: the game is then pinged as usual.
+func (s *Service) paused(x domain.Server, status domain.ServerStatus) bool {
+	if !x.AutoPause || status != domain.StatusRunning {
+		return false
+	}
+	p, err := s.dirs.Paused(x.ID)
+	return err == nil && p
+}
+
+// Wake resumes a server whose game auto-pause froze, so that it can save, stop or run a
+// command, and waits (at most wakeTimeout) until it runs again. Best effort: a server that
+// does not wake is left to the action that needed it, which then behaves as before.
+func (s *Service) Wake(ctx context.Context, id string) {
+	x, err := s.repo.ByID(ctx, id)
+	if err == nil {
+		s.wake(ctx, x)
+	}
+}
+
+// Time a paused game gets to resume after the knock, and how often its marker is checked.
+const (
+	wakeTimeout = 10 * time.Second
+	wakePoll    = 250 * time.Millisecond
+)
+
+func (s *Service) wake(ctx context.Context, x domain.Server) {
+	if !x.AutoPause || s.cfg.Knock == nil {
+		return
+	}
+	if p, err := s.dirs.Paused(x.ID); err != nil || !p {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, wakeTimeout)
+	defer cancel()
+	if err := s.cfg.Knock(ctx, x.Port); err != nil {
+		return
+	}
+	t := time.NewTicker(wakePoll)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if p, err := s.dirs.Paused(x.ID); err != nil || !p {
+			return
+		}
+	}
+}
+
 func (s *Service) Start(ctx context.Context, id string, actor Actor) (View, error) {
 	return s.act(ctx, id, actor, domain.AuditServerStart, s.startOp(s.runtime.Start))
 }
 
+// Stop and Restart wake a paused game first: frozen, it could not save and stop on its own.
 func (s *Service) Stop(ctx context.Context, id string, actor Actor) (View, error) {
-	return s.act(ctx, id, actor, domain.AuditServerStop, s.runtime.Stop)
+	return s.act(ctx, id, actor, domain.AuditServerStop, s.wakeOp(s.runtime.Stop))
 }
 
 func (s *Service) Restart(ctx context.Context, id string, actor Actor) (View, error) {
-	return s.act(ctx, id, actor, domain.AuditServerRestart, s.startOp(s.runtime.Restart))
+	return s.act(ctx, id, actor, domain.AuditServerRestart, s.wakeOp(s.startOp(s.runtime.Restart)))
 }
 
 func (s *Service) Kill(ctx context.Context, id string, actor Actor) (View, error) {
 	return s.act(ctx, id, actor, domain.AuditServerKill, s.runtime.Kill)
+}
+
+// wakeOp wraps an operation that stops the game: a paused one is woken first.
+func (s *Service) wakeOp(op func(ctx context.Context, containerID, serverID string) error) func(ctx context.Context, containerID, serverID string) error {
+	return func(ctx context.Context, containerID, serverID string) error {
+		s.Wake(ctx, serverID)
+		return op(ctx, containerID, serverID)
+	}
 }
 
 // startOp wraps a start or restart: once it succeeds, a recorded crash loop is cleared, since
@@ -629,6 +704,7 @@ func (s *Service) deleteContainer(ctx context.Context, x domain.Server) error {
 	if x.ContainerID == "" {
 		return nil
 	}
+	s.wake(ctx, x)
 	err := s.runtime.Stop(ctx, x.ContainerID, x.ID)
 	if err == nil {
 		err = s.runtime.Remove(ctx, x.ContainerID, x.ID)

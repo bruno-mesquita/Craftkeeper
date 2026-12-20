@@ -25,12 +25,21 @@ const cfDownloadsDir = "/data/downloads"
 // its version instead, and the image installs the pack (and its loader) on start; when the
 // version changes it removes the previous version's files, never the world. cfKey is only
 // used by CurseForge packs.
+//
+// With auto-pause the image freezes the game 10 minutes after a start without players and
+// 1 hour after the last one leaves (its defaults), and wakes it on a connection attempt. The
+// game's watchdog is off, or it would kill the server for the time it spent frozen. Saving
+// before the pause needs RCON and is skipped; the game's own autosave (every 5 minutes) has
+// written the world long before.
 func minecraftEnv(x domain.Server, cfKey string) []string {
 	env := []string{
 		"EULA=TRUE", // only created after the user accepted the EULA
 		"MEMORY=",
 		"JVM_XX_OPTS=-XX:MaxRAMPercentage=75",
 		"ENABLE_RCON=false",
+	}
+	if x.AutoPause {
+		env = append(env, "ENABLE_AUTOPAUSE=TRUE", "MAX_TICK_TIME=-1")
 	}
 	switch x.Modpack.Source {
 	case domain.ModpackSourceModrinth:

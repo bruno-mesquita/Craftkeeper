@@ -32,6 +32,8 @@ type serverDTO struct {
 	UpdatedAt     string      `json:"updated_at"`
 	Crash         *crashDTO   `json:"crash"`
 	Modpack       *modpackDTO `json:"modpack"`
+	AutoPause     bool        `json:"auto_pause"`
+	Paused        bool        `json:"paused"`
 }
 
 // modpackDTO is the catalog modpack a server runs. Null when there is none.
@@ -56,7 +58,7 @@ func toServerDTO(v servers.View) serverDTO {
 		ID: v.ID, Name: v.Name, Description: v.Description, Game: v.Game, Loader: v.Loader, Version: v.Version,
 		LoaderVersion: v.LoaderVersion, Status: string(v.Status), Failure: v.Failure, MemoryMB: v.MemoryMB, CPUCores: float64(v.CPUMillicores) / 1000, Port: v.Port,
 		ContainerID: v.ContainerID, CreatedAt: rfc3339(v.CreatedAt), UpdatedAt: rfc3339(v.UpdatedAt),
-		Crash: toCrashDTO(v.Server), Modpack: toModpackDTO(v.Modpack),
+		Crash: toCrashDTO(v.Server), Modpack: toModpackDTO(v.Modpack), AutoPause: v.AutoPause, Paused: v.Paused,
 	}
 }
 
@@ -204,6 +206,27 @@ func (a *API) updateServer(w http.ResponseWriter, r *http.Request) {
 		in.CPUMillicores = &m
 	}
 	v, err := a.servers.Update(r.Context(), r.PathValue("id"), in, actorOf(r))
+	if err != nil {
+		writeDomainError(w, a.log, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toServerDTO(v))
+}
+
+// setAutoPause replaces a stopped server's container to turn auto-pause on or off.
+func (a *API) setAutoPause(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Enabled == nil {
+		writeDomainError(w, a.log, &domain.ValidationError{Field: "enabled", Message: "is required"})
+		return
+	}
+	extendDeadlines(w, stopDeadline)
+	v, err := a.servers.SetAutoPause(r.Context(), r.PathValue("id"), *req.Enabled, actorOf(r))
 	if err != nil {
 		writeDomainError(w, a.log, err)
 		return

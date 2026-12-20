@@ -23,6 +23,7 @@ type integrationServerDTO struct {
 	CPUCores      float64                  `json:"cpu_cores"`
 	Crash         *crashDTO                `json:"crash"`
 	Modpack       *modpackDTO              `json:"modpack"`
+	Paused        bool                     `json:"paused"`
 	Players       *integrationPlayersDTO   `json:"players"`
 	Container     *integrationContainerDTO `json:"container"`
 }
@@ -79,7 +80,7 @@ func toIntegrationServerDTO(x integration.Server) integrationServerDTO {
 	d := integrationServerDTO{
 		ID: x.ID, Name: x.Name, Loader: x.Loader, Version: x.Version, LoaderVersion: x.LoaderVersion,
 		Status: string(x.Status), Port: x.Port, MemoryMB: x.MemoryMB, CPUCores: float64(x.CPUMillicores) / 1000,
-		Crash: toCrashDTO(x.Server), Modpack: toModpackDTO(x.Modpack),
+		Crash: toCrashDTO(x.Server), Modpack: toModpackDTO(x.Modpack), Paused: x.Paused,
 	}
 	if x.Players != nil {
 		d.Players = &integrationPlayersDTO{Online: x.Players.Online, Max: x.Players.Max}

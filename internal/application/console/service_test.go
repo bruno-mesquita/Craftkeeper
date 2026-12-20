@@ -22,7 +22,9 @@ const (
 type fakeServers struct {
 	mu     sync.Mutex
 	status map[string]domain.ServerStatus
+	paused map[string]bool
 	gets   int
+	woken  []string
 }
 
 func (f *fakeServers) Get(_ context.Context, id string) (servers.View, error) {
@@ -33,7 +35,15 @@ func (f *fakeServers) Get(_ context.Context, id string) (servers.View, error) {
 	if !ok {
 		return servers.View{}, domain.ErrNotFound
 	}
-	return servers.View{Server: domain.Server{ID: id, Name: "Survival", ContainerID: cid}, Status: st}, nil
+	return servers.View{Server: domain.Server{ID: id, Name: "Survival", ContainerID: cid}, Status: st, Paused: f.paused[id]}, nil
+}
+
+// Wake records the call and resumes the game, as the real one does once the knock lands.
+func (f *fakeServers) Wake(_ context.Context, id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.woken = append(f.woken, id)
+	delete(f.paused, id)
 }
 
 func (f *fakeServers) set(id string, st domain.ServerStatus) {
@@ -444,5 +454,33 @@ func TestCloseStopsFeeds(t *testing.T) {
 	}
 	if _, err := h.svc.Subscribe(context.Background(), sid, func(Event) {}); err == nil {
 		t.Fatal("Subscribe after Close succeeded")
+	}
+}
+
+func TestSendWakesPausedGame(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.servers.set(sid, domain.StatusRunning)
+	if err := h.svc.Send(ctx, sid, "save-all flush"); err != nil {
+		t.Fatal(err)
+	}
+	<-h.runtime.inputs
+	if len(h.servers.woken) != 0 {
+		t.Fatalf("woke an awake game: %v", h.servers.woken)
+	}
+
+	h.servers.mu.Lock()
+	h.servers.paused = map[string]bool{sid: true}
+	h.servers.mu.Unlock()
+	if err := h.svc.SendCommand(ctx, sid, "list", servers.Actor{UserID: "U1"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-h.runtime.inputs; got != "list" {
+		t.Fatalf("input = %q", got)
+	}
+	h.servers.mu.Lock()
+	defer h.servers.mu.Unlock()
+	if len(h.servers.woken) != 1 || h.servers.woken[0] != sid {
+		t.Fatalf("woken = %v, want the paused server once", h.servers.woken)
 	}
 }

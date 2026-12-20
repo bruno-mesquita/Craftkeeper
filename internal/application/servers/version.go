@@ -96,6 +96,42 @@ func (s *Service) ChangeModpack(ctx context.Context, id string, ref domain.Modpa
 	return s.view(ctx, x)
 }
 
+// SetAutoPause turns auto-pause on or off for a stopped server. It lives in the container's
+// configuration (environment and isolation), so the container is replaced like in
+// ChangeVersion, keeping its game, port, limits, directory and crash record.
+func (s *Service) SetAutoPause(ctx context.Context, id string, enabled bool, actor Actor) (View, error) {
+	old, err := s.repo.ByID(ctx, id)
+	if err != nil {
+		return View{}, err
+	}
+	if err := s.checkBuilt(old); err != nil {
+		return View{}, err
+	}
+	if old.AutoPause == enabled {
+		return s.view(ctx, old)
+	}
+	if err := s.beginReplace(old.ID); err != nil {
+		return View{}, err
+	}
+	defer s.endReplace(old.ID)
+
+	x := old
+	x.AutoPause = enabled
+	err = s.requireStopped(ctx, old)
+	if err == nil {
+		x, err = s.swapContainer(ctx, old, x)
+	}
+	state := "off"
+	if enabled {
+		state = "on"
+	}
+	s.record(ctx, actor, domain.AuditServerAutoPause, old.ID, old.Name+": "+state, err == nil)
+	if err != nil {
+		return View{}, err
+	}
+	return s.view(ctx, x)
+}
+
 func (s *Service) beginReplace(id string) error {
 	s.jobsMu.Lock()
 	defer s.jobsMu.Unlock()
@@ -148,10 +184,7 @@ func (s *Service) swapContainer(ctx context.Context, old, x domain.Server) (doma
 		return domain.Server{}, err
 	}
 	putBack := func() { _ = s.runtime.RenameReplaced(undo, old.ContainerID, old.ID, false) }
-	cid, err := s.runtime.Create(ctx, domain.ContainerSpec{
-		ServerID: x.ID, Game: x.Game, Java: java, Env: env, DataDir: dir,
-		Port: x.Port, MemoryMB: x.MemoryMB, CPUMillicores: x.CPUMillicores,
-	})
+	cid, err := s.runtime.Create(ctx, containerSpec(x, java, env, dir))
 	if err != nil {
 		putBack()
 		return domain.Server{}, err

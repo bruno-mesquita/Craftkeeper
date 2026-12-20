@@ -28,9 +28,10 @@ type EventSource interface {
 	WatchEvents(ctx context.Context, emit func(domain.ContainerEvent)) error
 }
 
-// Servers resolves a server and its current status (servers.Service).
+// Servers resolves a server and its current status, and wakes a paused one (servers.Service).
 type Servers interface {
 	Get(ctx context.Context, id string) (servers.View, error)
+	Wake(ctx context.Context, id string)
 }
 
 type AuditRecorder interface {
@@ -354,6 +355,11 @@ func (s *Service) send(ctx context.Context, serverID, command string) (attempted
 		return false, domain.ErrContainerMissing
 	default:
 		return false, domain.ErrServerNotRunning
+	}
+	if view.Paused {
+		// A frozen game would only read the command once a player wakes it; callers such as
+		// backups wait for its answer.
+		s.servers.Wake(ctx, view.ID)
 	}
 	return true, s.runtime.SendInput(ctx, view.ContainerID, view.ID, command)
 }

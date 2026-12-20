@@ -19,6 +19,10 @@ const (
 	ModpackSupportedFile = ".craftkeeper-modpack-supported"
 )
 
+// PausedFile exists at the root of a server directory while the game image keeps the game
+// frozen (auto-pause). The container's entrypoint removes a leftover one on every start.
+const PausedFile = ".paused"
+
 // ModsDir is the directory, relative to the server root, the mod loaders read mods from.
 const ModsDir = "mods"
 

@@ -45,6 +45,10 @@ func TestServersRepository(t *testing.T) {
 	a.Loader, a.Version, a.LoaderVersion = domain.LoaderFabric, "1.21.1", "0.20.1" // version change
 	a.Modpack = domain.ModpackRef{Source: domain.ModpackSourceModrinth, ProjectID: "AAAAAAAA", Slug: "pack",
 		VersionID: "BBBBBBBB", Name: "Pack", VersionName: "1.0"}
+	if got, _ := r.ByID(ctx, a.ID); got.AutoPause {
+		t.Fatal("auto-pause must default to off")
+	}
+	a.AutoPause = true
 	if err := r.Update(ctx, a); err != nil {
 		t.Fatal(err)
 	}

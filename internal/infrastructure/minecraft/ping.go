@@ -1,6 +1,6 @@
 // Package minecraft asks a running Minecraft Java server who is online, with the Server List
-// Ping the game client uses for its server list. It only connects to the loopback address,
-// where the panel's servers publish their game port.
+// Ping the game client uses for its server list, and knocks on a paused one to wake it. It
+// only connects to the loopback address, where the panel's servers publish their game port.
 package minecraft
 
 import (
@@ -37,6 +37,21 @@ type Pinger struct {
 }
 
 func New() *Pinger { return &Pinger{} }
+
+// Knock opens a connection to a game's port and closes it at once. The attempt alone is
+// what wakes a game the image paused (auto-pause listens for it).
+func (p *Pinger) Knock(ctx context.Context, port int) error {
+	if port < 1 || port > 65535 {
+		return fmt.Errorf("minecraft: invalid port %d", port)
+	}
+	ctx, cancel := context.WithTimeout(ctx, pingTimeout)
+	defer cancel()
+	conn, err := p.dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	if err != nil {
+		return err
+	}
+	return conn.Close()
+}
 
 // Status returns the online and maximum player counts and the names the game reports.
 // Vanilla lists at most 12 players, and none with hide-online-players=true.

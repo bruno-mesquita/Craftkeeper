@@ -113,6 +113,24 @@ func (d *ServerDirs) Archive(id string) error {
 	return nil
 }
 
+// Paused reports whether the game image froze a server's game (auto-pause): the root of its
+// data directory holds domain.PausedFile as a regular file. A missing one is not paused.
+func (d *ServerDirs) Paused(id string) (bool, error) {
+	var paused bool
+	err := d.withRoot(d.root, id, func(r *os.Root) error {
+		info, err := r.Lstat(filepath.Join(id, domain.PausedFile))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		paused = info.Mode().IsRegular()
+		return nil
+	})
+	return paused, err
+}
+
 func (d *ServerDirs) withRoot(root, id string, fn func(*os.Root) error) error {
 	if !domain.ValidServerID(id) {
 		return fmt.Errorf("filesystem: invalid server id %q", id)

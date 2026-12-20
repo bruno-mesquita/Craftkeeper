@@ -34,6 +34,8 @@ const (
 
 	// AuditServerVersionChange targets "<server name>: <old version> → <new version>".
 	AuditServerVersionChange = "server.version_change"
+	// AuditServerAutoPause targets "<server name>: on" or "<server name>: off".
+	AuditServerAutoPause = "server.auto_pause"
 	// AuditServerMigrate is no longer recorded: it marks the one-time recreation of containers
 	// created before the rename to Craftkeeper (D69). Kept so those audit rows stay filterable.
 	AuditServerMigrate = "server.migrate"
@@ -86,7 +88,7 @@ const (
 var AuditActions = []string{
 	AuditSetupCompleted, AuditLogin, AuditLogout, AuditPasswordChanged,
 	AuditServerCreate, AuditServerUpdate, AuditServerStart, AuditServerStop, AuditServerRestart,
-	AuditServerKill, AuditServerDelete, AuditServerCrashLoop, AuditServerOOM, AuditServerVersionChange, AuditServerMigrate, AuditConsoleCommand,
+	AuditServerKill, AuditServerDelete, AuditServerCrashLoop, AuditServerOOM, AuditServerVersionChange, AuditServerAutoPause, AuditServerMigrate, AuditConsoleCommand,
 	AuditWorldReset, AuditWorldImport,
 	AuditContainerDelete, AuditModpackConfigure, AuditModpackInstall, AuditModpackUpdate, AuditCurseForgeKey, AuditPublicAddress,
 	AuditFileUpload, AuditFileWrite, AuditFileMkdir, AuditFileRename, AuditFileDelete, AuditFileExtract,

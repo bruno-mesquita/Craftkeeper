@@ -86,6 +86,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/servers/{id}/stop", a.requireAuth(a.withServerID(a.serverAction(a.servers.Stop))))
 	mux.HandleFunc("POST /api/v1/servers/{id}/restart", a.requireAuth(a.withServerID(a.serverAction(a.servers.Restart))))
 	mux.HandleFunc("POST /api/v1/servers/{id}/kill", a.requireAuth(a.withServerID(a.serverAction(a.servers.Kill))))
+	mux.HandleFunc("PUT /api/v1/servers/{id}/auto-pause", a.requireAuth(a.withServerID(a.setAutoPause)))
 	mux.HandleFunc("GET /api/v1/settings/address", a.requireAuth(a.publicAddress))
 	mux.HandleFunc("PUT /api/v1/settings/address", a.requireAuth(a.setPublicAddress))
 

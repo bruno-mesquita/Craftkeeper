@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/bruno-mesquita/Craftkeeper/internal/domain"
 )
 
 const id = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -95,5 +97,53 @@ func TestServerDirsRemoveDoesNotFollowSymlinks(t *testing.T) {
 	}
 	if _, err := os.Stat(keep); err != nil {
 		t.Fatalf("file outside root was touched: %v", err)
+	}
+}
+
+func TestServerDirsPaused(t *testing.T) {
+	tmp := t.TempDir()
+	root := filepath.Join(tmp, "servers")
+	d := NewServerDirs(root, filepath.Join(tmp, "backups"), os.Getuid(), os.Getgid())
+	paused := func(want bool) {
+		t.Helper()
+		if got, err := d.Paused(id); err != nil || got != want {
+			t.Fatalf("Paused = %v, %v; want %v", got, err, want)
+		}
+	}
+
+	paused(false) // no servers directory yet
+	path, err := d.Create(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paused(false)
+	marker := filepath.Join(path, domain.PausedFile)
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	paused(true)
+
+	// Only a regular file counts: the game cannot fake it with a link or a directory.
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(tmp, "elsewhere")
+	if err := os.WriteFile(target, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, marker); err != nil {
+		t.Fatal(err)
+	}
+	paused(false)
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(marker, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	paused(false)
+
+	if _, err := d.Paused("../x"); err == nil {
+		t.Fatal("an invalid id must be refused")
 	}
 }

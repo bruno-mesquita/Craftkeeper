@@ -112,11 +112,12 @@ func run() error {
 	containers := docker.NewRuntime(dockerClient, uid, gid)
 	installersSvc := installers.NewService(gameversions.New(gameversions.Official), versionsTTL)
 	settings := sqlite.NewSettings(store)
+	pinger := minecraft.New()
 	serversSvc := servers.NewService(sqlite.NewServers(store), containers,
 		filesystem.NewServerDirs(cfg.ServersDir(), cfg.BackupsDir(), uid, gid), installersSvc, auditLog, servers.Config{
 			FirstPort: cfg.GamePorts.First, LastPort: cfg.GamePorts.Last,
 			HostCPUs: runtime.NumCPU(), PortFree: hostnet.TCPPortFree, CurseForgeKey: settings.CurseForgeKey,
-			PublicHost: settings.PublicHost, SetPublicHost: settings.SetPublicHost,
+			PublicHost: settings.PublicHost, SetPublicHost: settings.SetPublicHost, Knock: pinger.Knock,
 		})
 	// Before serving: forget creations a previous run did not finish. Creations started from
 	// now on run in the background and are interrupted (then recovered) at shutdown.
@@ -150,7 +151,7 @@ func run() error {
 		<-eventsDone
 		consoleSvc.Close()
 	}()
-	playersSvc := players.NewService(serverFiles, serversSvc, consoleSvc, mojang.New(mojang.Official), minecraft.New(), auditLog)
+	playersSvc := players.NewService(serverFiles, serversSvc, consoleSvc, mojang.New(mojang.Official), pinger, auditLog)
 	hub := wspres.NewHub(authSvc, consoleSvc, log)
 
 	// Backups pause a running game's saving through the console, so they end before it.

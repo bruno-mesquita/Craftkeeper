@@ -73,6 +73,15 @@ func TestCreate(t *testing.T) {
 	}
 }
 
+func TestAsleepEntry(t *testing.T) {
+	got := serverEntry(domain.BoardServer{Name: "Create", Game: "Create Astral 2.1.5b", Address: "mc.example.com:25606",
+		State: domain.BoardAsleep})
+	want := "💤 **Create** · asleep · join to wake it\nCreate Astral 2.1.5b · `mc.example.com:25606`\n\n"
+	if got != want {
+		t.Fatalf("entry = %q, want %q", got, want)
+	}
+}
+
 func TestCreateRejectsBadID(t *testing.T) {
 	w, _ := fakeDiscord(t, http.StatusOK, `{"id":"../x"}`)
 	if _, err := w.Create(context.Background(), board); err == nil {

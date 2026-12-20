@@ -18,7 +18,7 @@ import { mountPropertiesManager } from '../properties-manager.js';
 import { mountResourcesManager } from '../resources-manager.js';
 import { mountWorldManager } from '../world-manager.js';
 import { addressCopy } from '../server-address.js';
-import { ACTIONS, ACTIVE, STATUS, confirmAction, gameVersion, lifecycleActions, runAction } from '../server-actions.js';
+import { ACTIONS, ACTIVE, confirmAction, gameVersion, lifecycleActions, runAction, statusBadge } from '../server-actions.js';
 import * as ws from '../ws.js';
 
 const MAX_LINES = 2000; // older lines are dropped from the page (the server keeps the log)
@@ -229,7 +229,7 @@ export function mount(root, { param: id }) {
     if (!server) return;
     document.title = `${server.name} · Craftkeeper`;
     title.textContent = server.name;
-    const st = STATUS[server.status] ?? STATUS.unknown;
+    const st = statusBadge(server);
     status.textContent = busy ?? st.label;
     status.className = `badge whitespace-nowrap ${busy ? 'text-primary border-primary/40' : st.tone}`;
     if (server.failure) {
@@ -336,8 +336,9 @@ export function mount(root, { param: id }) {
   }
 
   async function refreshUsage() {
-    // No container events exist before the build ends: re-read the server meanwhile.
-    if (server?.status === 'creating') load();
+    // No container events exist before the build ends, nor when auto-pause freezes or wakes
+    // the game: re-read the server meanwhile.
+    if (server?.status === 'creating' || (server?.auto_pause && server.status === 'running')) load();
     try {
       const { containers } = await api('GET', '/system/containers');
       const u = containers.find((c) => c.server_id === id);

@@ -13,7 +13,7 @@ import { SOURCES, packIcon, pickModpack } from '../modpack-browser.js';
 import { mountModpackManager } from '../modpack-manager.js';
 import { versionFields } from '../version-fields.js';
 import { detectModpack } from '../modpack-zip.js';
-import { ACTIONS, ACTIVE, CREATING_POLL_MS, LOADERS, STATUS, confirmAction, lifecycleActions, limitFields, runAction } from '../server-actions.js';
+import { ACTIONS, ACTIVE, CREATING_POLL_MS, LOADERS, confirmAction, lifecycleActions, limitFields, runAction, statusBadge } from '../server-actions.js';
 
 const REFRESH_MS = 3000;
 const EULA_URL = 'https://aka.ms/MinecraftEULA';
@@ -107,7 +107,7 @@ export function mount(root) {
         desc.hidden = !s.description;
         failure.textContent = s.failure ? `Creation failed: ${s.failure}` : '';
         failure.hidden = !s.failure;
-        const st = STATUS[s.status] ?? STATUS.unknown;
+        const st = statusBadge(s);
         const working = busy.get(s.id);
         status.textContent = working ?? st.label;
         status.className = `badge whitespace-nowrap ${working ? 'text-primary border-primary/40' : st.tone}`;

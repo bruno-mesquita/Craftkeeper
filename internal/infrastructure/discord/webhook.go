@@ -172,6 +172,8 @@ func serverEntry(s domain.BoardServer) string {
 		}
 	case domain.BoardStarting:
 		icon, status = "🟡", "starting"
+	case domain.BoardAsleep:
+		icon, status = "💤", "asleep · join to wake it"
 	}
 	line := icon + " **" + escape(s.Name) + "** · " + status
 	detail := escape(s.Game)

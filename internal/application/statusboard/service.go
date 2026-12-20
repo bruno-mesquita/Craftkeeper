@@ -116,19 +116,24 @@ func (s *Service) board(ctx context.Context) (domain.StatusBoard, error) {
 		if v.Status == domain.StatusCreating || v.Status == domain.StatusCreateFailed {
 			continue // nothing to join yet
 		}
-		b.Servers = append(b.Servers, domain.BoardServer{
+		bs := domain.BoardServer{
 			Name:    v.Name,
 			Game:    gameLabel(v.Server),
 			Address: domain.ConnectionAddress(host, v.Port),
 			State:   state(v),
-			Players: v.Players,
-		})
+		}
+		if bs.State == domain.BoardOnline {
+			bs.Players = v.Players
+		}
+		b.Servers = append(b.Servers, bs)
 	}
 	return b, nil
 }
 
 func state(v integration.Server) domain.BoardState {
 	switch {
+	case v.Paused:
+		return domain.BoardAsleep
 	case v.Status == domain.StatusRunning && v.Players != nil:
 		return domain.BoardOnline
 	case v.Status == domain.StatusRunning, v.Status == domain.StatusStarting, v.Status == domain.StatusRestarting:

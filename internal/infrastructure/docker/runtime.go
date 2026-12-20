@@ -144,7 +144,10 @@ type createRequest struct {
 // uses its first start for a one-shot install, then its selected script for later starts.
 // When the installer and startup script are the same file it runs only once, as the launcher.
 // Both scripts run inside the already constrained, non-root server container.
-const serverEntrypoint = `if [ -f /data/.craftkeeper-modpack ]; then
+// A pause marker (domain.PausedFile) left by a container that stopped while its game was
+// frozen is removed first: the game always starts running.
+const serverEntrypoint = `rm -f /data/.paused
+if [ -f /data/.craftkeeper-modpack ]; then
   exec 3< /data/.craftkeeper-modpack
   IFS= read -r installer <&3
   IFS= read -r launcher <&3
@@ -182,6 +185,7 @@ type hostConfig struct {
 	NanoCPUs      int64                    `json:"NanoCpus"`
 	PidsLimit     int64                    `json:"PidsLimit"`
 	CapDrop       []string                 `json:"CapDrop"`
+	CapAdd        []string                 `json:"CapAdd"`
 	SecurityOpt   []string                 `json:"SecurityOpt"`
 	LogConfig     logConfig                `json:"LogConfig"`
 	RestartPolicy struct {
@@ -232,6 +236,13 @@ func (r *Runtime) Create(ctx context.Context, spec domain.ContainerSpec) (string
 			SecurityOpt:  []string{"no-new-privileges"},
 			LogConfig:    logConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "3"}},
 		},
+	}
+	if spec.AutoPause {
+		// The image's wake-up listener (knockd) sniffs the game port. It gets raw sockets from
+		// its file capability, which needs NET_RAW in the bounding set and is ignored under
+		// no-new-privileges. Everything else of the fixed policy stays.
+		body.HostConfig.CapAdd = []string{"NET_RAW"}
+		body.HostConfig.SecurityOpt = []string{}
 	}
 	body.HostConfig.Memory, body.HostConfig.MemorySwap, body.HostConfig.NanoCPUs = limits(spec.MemoryMB, spec.CPUMillicores)
 	body.HostConfig.RestartPolicy.Name = "unless-stopped"

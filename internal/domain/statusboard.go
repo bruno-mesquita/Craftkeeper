@@ -19,6 +19,7 @@ const (
 	BoardOnline   BoardState = "online"
 	BoardStarting BoardState = "starting" // the container runs but the game does not answer yet
 	BoardOffline  BoardState = "offline"
+	BoardAsleep   BoardState = "asleep" // auto-pause froze the game; a player joining wakes it
 )
 
 // BoardServer is one server of the status board.
