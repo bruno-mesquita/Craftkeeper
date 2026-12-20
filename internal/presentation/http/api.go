@@ -18,6 +18,7 @@ import (
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/mods"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/monitoring"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/players"
+	"github.com/bruno-mesquita/Craftkeeper/internal/application/restarts"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/servers"
 	wspres "github.com/bruno-mesquita/Craftkeeper/internal/presentation/websocket"
 )
@@ -32,6 +33,7 @@ type API struct {
 	installers  *installers.Service
 	files       *files.Service
 	backups     *backups.Service
+	restarts    *restarts.Service
 	players     *players.Service
 	maintenance *maintenance.Service
 	mods        *mods.Service
@@ -48,9 +50,9 @@ type API struct {
 }
 
 func New(a *auth.Service, m *monitoring.Service, d *dashboard.Service, act *activity.Service, s *servers.Service,
-	i *installers.Service, f *files.Service, b *backups.Service, p *players.Service, mt *maintenance.Service, md *mods.Service, mp *modpacks.Service,
+	i *installers.Service, f *files.Service, b *backups.Service, rs *restarts.Service, p *players.Service, mt *maintenance.Service, md *mods.Service, mp *modpacks.Service,
 	ig *integration.Service, integrationToken string, ws *wspres.Hub, static fs.FS, secureCookie bool, log *slog.Logger) *API {
-	return &API{auth: a, monitoring: m, dashboard: d, activity: act, servers: s, installers: i, files: f, backups: b, players: p,
+	return &API{auth: a, monitoring: m, dashboard: d, activity: act, servers: s, installers: i, files: f, backups: b, restarts: rs, players: p,
 		maintenance: mt, mods: md, modpacks: mp, integration: ig, integrationToken: integrationToken, ws: ws,
 		static: static, secureCookie: secureCookie, log: log}
 }
@@ -112,6 +114,9 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/servers/{id}/backups/{backupID}/download", backupRoute(a.downloadBackup))
 	mux.HandleFunc("POST /api/v1/servers/{id}/backups/{backupID}/restore", backupRoute(a.restoreBackup))
 	mux.HandleFunc("DELETE /api/v1/servers/{id}/backups/{backupID}", backupRoute(a.deleteBackup))
+
+	mux.HandleFunc("GET /api/v1/servers/{id}/restart-schedule", fileRoute(a.getRestartSchedule))
+	mux.HandleFunc("PUT /api/v1/servers/{id}/restart-schedule", fileRoute(a.updateRestartSchedule))
 
 	a.playerRoutes(mux, fileRoute)
 

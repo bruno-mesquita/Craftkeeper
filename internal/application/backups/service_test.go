@@ -98,14 +98,13 @@ func (e *env) finished(t *testing.T, id string) domain.Backup {
 var actor = servers.Actor{UserID: "U", IP: "127.0.0.1"}
 
 // chatCmd is the logged console command that shows msg to the players.
-func chatCmd(msg string) string { return "console " + tellraw(msg) }
+func chatCmd(msg string) string { return "console " + domain.TellrawCommand(msg, chatColor) }
 
-func TestTellraw(t *testing.T) {
-	if got := tellraw(`say "hi"`); got != `tellraw @a {"color":"gray","text":"say \"hi\""}` {
-		t.Fatalf("tellraw = %s", got)
-	}
-	if err := domain.ValidateConsoleCommand(tellraw(chatFailed)); err != nil {
-		t.Fatalf("chat messages must be valid console commands: %v", err)
+func TestChatMessagesAreValidCommands(t *testing.T) {
+	for _, msg := range []string{chatStart, chatDone, chatFailed} {
+		if err := domain.ValidateConsoleCommand(domain.TellrawCommand(msg, chatColor)); err != nil {
+			t.Fatalf("%q: chat messages must be valid console commands: %v", msg, err)
+		}
 	}
 }
 

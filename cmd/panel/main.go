@@ -29,6 +29,7 @@ import (
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/mods"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/monitoring"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/players"
+	"github.com/bruno-mesquita/Craftkeeper/internal/application/restarts"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/servers"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/statusboard"
 	"github.com/bruno-mesquita/Craftkeeper/internal/config"
@@ -171,6 +172,19 @@ func run() error {
 		backupsSvc.Close()
 	}()
 
+	// Daily restarts warn through the console and hold servers through the backups service, so
+	// they end before both.
+	restartsSvc := restarts.NewService(sqlite.NewRestartSchedules(store), serversSvc, consoleSvc, backupsSvc, auditLog, log)
+	restartsDone := make(chan struct{})
+	go func() {
+		defer close(restartsDone)
+		restartsSvc.Run(ctx)
+	}()
+	defer func() {
+		stop()
+		<-restartsDone
+	}()
+
 	maintenanceSvc := maintenance.NewService(serversSvc, backupsSvc, serverFiles, auditLog)
 	modrinthClient := modrinth.New(modrinth.Official)
 	modsSvc := mods.NewService(modrinthClient, serverFiles, serversSvc, backupsSvc, auditLog)
@@ -195,7 +209,7 @@ func run() error {
 	}
 
 	handler := httpapi.New(authSvc, monitoringSvc, dashboardSvc, activity.NewService(auditLog), serversSvc, installersSvc,
-		filesSvc, backupsSvc, playersSvc, maintenanceSvc, modsSvc, modpacksSvc,
+		filesSvc, backupsSvc, restartsSvc, playersSvc, maintenanceSvc, modsSvc, modpacksSvc,
 		integrationSvc, cfg.IntegrationToken,
 		hub, web.FS, cfg.SecureCookie, log).Handler()
 	return serve(ctx, log, cfg.Listen, handler, hub)

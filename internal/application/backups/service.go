@@ -3,7 +3,6 @@ package backups
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -40,11 +39,8 @@ const (
 	chatFailed = "[Backup] Backup failed; automatic saving is back on."
 )
 
-// tellraw is the console command that shows msg in gray to every player.
-func tellraw(msg string) string {
-	b, _ := json.Marshal(map[string]string{"text": msg, "color": "gray"})
-	return "tellraw @a " + string(b)
-}
+// chatColor is the color of the backup messages in the game chat.
+const chatColor = "gray"
 
 // errSaveTimeout: the game never confirmed its save, so the files may be inconsistent.
 var errSaveTimeout = errors.New("backups: the game did not confirm saving in time")
@@ -55,6 +51,8 @@ const (
 	opRestore = "restore"
 	// opProtect is a change made right after a backup of the stopped server (Protect).
 	opProtect = "protect"
+	// opHold keeps backups away from a server about to restart (Hold).
+	opHold = "hold"
 )
 
 type Service struct {
@@ -77,7 +75,7 @@ type Service struct {
 	cancel context.CancelFunc
 
 	mu     sync.Mutex
-	busy   map[string]string // server ID → opBackup, opRestore or opProtect
+	busy   map[string]string // server ID → opBackup, opRestore, opProtect or opHold
 	closed bool
 	wg     sync.WaitGroup // backup jobs
 }
@@ -119,7 +117,11 @@ func (s *Service) acquire(serverID, op string) error {
 	if s.closed {
 		return errors.New("backups: service closed")
 	}
-	if s.busy[serverID] != "" {
+	switch s.busy[serverID] {
+	case "":
+	case opHold:
+		return domain.ErrServerBusy
+	default:
 		return domain.ErrBackupInProgress
 	}
 	s.busy[serverID] = op
@@ -284,6 +286,18 @@ func (s *Service) Protect(ctx context.Context, serverID string, actor servers.Ac
 	return change(ctx)
 }
 
+// Hold calls fn while holding the server, so no backup, restore or Protect of it starts until
+// fn returns: they answer ErrServerBusy, and scheduled backups retry later. A scheduled restart
+// holds the server through its countdown, so it never restarts the game under a backup. If a
+// backup or restore is already running, fn is not called: ErrBackupInProgress.
+func (s *Service) Hold(ctx context.Context, serverID string, fn func(ctx context.Context) error) error {
+	if err := s.acquire(serverID, opHold); err != nil {
+		return err
+	}
+	defer s.release(serverID)
+	return fn(ctx)
+}
+
 // write waits for the archive slot, then archives the server: online (saving paused) if it
 // runs, directly if it is stopped.
 func (s *Service) write(ctx context.Context, b domain.Backup) (int64, error) {
@@ -345,7 +359,7 @@ func (s *Service) writeOnline(ctx context.Context, b domain.Backup) (_ int64, er
 
 	// A chat message is a courtesy: failing to send one never fails the backup.
 	chat := func(ctx context.Context, msg string) {
-		if err := s.console.Send(ctx, b.ServerID, tellraw(msg)); err != nil {
+		if err := s.console.Send(ctx, b.ServerID, domain.TellrawCommand(msg, chatColor)); err != nil {
 			s.log.Debug("backup: chat message not sent", "server_id", b.ServerID, "err", err)
 		}
 	}

@@ -1,10 +1,18 @@
 package domain
 
 import (
+	"encoding/json"
 	"time"
 	"unicode"
 	"unicode/utf8"
 )
+
+// TellrawCommand is the console command that shows text, in the given chat color (gray,
+// yellow…), to every player. The text is JSON-encoded, so it cannot break out of the message.
+func TellrawCommand(text, color string) string {
+	b, _ := json.Marshal(map[string]string{"text": text, "color": color})
+	return "tellraw @a " + string(b)
+}
 
 // Console limits (docs/WEBSOCKET.md).
 const (

@@ -32,6 +32,7 @@ import (
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/mods"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/monitoring"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/players"
+	"github.com/bruno-mesquita/Craftkeeper/internal/application/restarts"
 	"github.com/bruno-mesquita/Craftkeeper/internal/application/servers"
 	"github.com/bruno-mesquita/Craftkeeper/internal/domain"
 	"github.com/bruno-mesquita/Craftkeeper/internal/infrastructure/curseforge"
@@ -137,6 +138,7 @@ func newServerFull(t *testing.T, containers monitoring.ContainerCollector, integ
 		dashboard.NewService(docker.NewClient(filepath.Join(t.TempDir(), "no-docker.sock")), serversSvc, audit),
 		activity.NewService(audit),
 		serversSvc, installersSvc, files.NewService(serverFiles, serversSvc, audit), backupsSvc,
+		restarts.NewService(sqlite.NewRestartSchedules(store), serversSvc, pc, backupsSvc, audit, log),
 		playersSvc,
 		maintenanceSvc,
 		mods.NewService(modrinth.New(mr.urls), serverFiles, serversSvc, backupsSvc, audit),

@@ -86,3 +86,42 @@ func TestProtectRefusals(t *testing.T) {
 		t.Fatalf("cancelled: backups = %+v", list)
 	}
 }
+
+func TestHoldKeepsBackupsAway(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var backup, protect error
+	err := e.svc.Hold(ctx, serverID, func(context.Context) error {
+		_, backup = e.svc.Create(ctx, serverID, actor)
+		protect = e.svc.Protect(ctx, serverID, actor, func(context.Context) error { return nil })
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(backup, domain.ErrServerBusy) || !errors.Is(protect, domain.ErrServerBusy) {
+		t.Fatalf("during a hold: backup %v, protect %v", backup, protect)
+	}
+	if list, _ := e.repo.List(ctx, serverID); len(list) != 0 {
+		t.Fatalf("backups = %+v", list)
+	}
+	b, err := e.svc.Create(ctx, serverID, actor)
+	if err != nil {
+		t.Fatalf("server not released: %v", err)
+	}
+	e.finished(t, b.ID)
+
+	// A backup in progress refuses the hold, and fn does not run.
+	release := make(chan struct{})
+	e.store.onWrite = func(context.Context) { <-release }
+	b, err = e.svc.Create(ctx, serverID, actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	if err := e.svc.Hold(ctx, serverID, func(context.Context) error { called = true; return nil }); !errors.Is(err, domain.ErrBackupInProgress) || called {
+		t.Fatalf("hold during a backup: %v, called = %v", err, called)
+	}
+	close(release)
+	e.finished(t, b.ID)
+}
