@@ -5,8 +5,10 @@ Backend Go, frontend HTML + Vanilla JS (ES modules, Web Components) + Tailwind C
 embutido num único binário Linux amd64. Alternativa ao Crafty Controller / Pterodactyl.
 
 - **Fonte de verdade:** [`docs/SPEC.md`](docs/SPEC.md) (spec v1.3). Não duplicar aqui.
-- **Decisões e estado:** [`MEMORY.md`](MEMORY.md). Ler no início de cada sessão. Atualizar ao
-  tomar decisão arquitetural, descobrir fato do host ou concluir/avançar uma fase.
+- **Decisões e estado:** [`MEMORY.md`](MEMORY.md). É grande (~80 KB): não ler inteiro. Ler "Host
+  de produção" e "Pendências"; listar as decisões com `grep -noE '\*\*D[0-9]+ · [^*]*' MEMORY.md`
+  e abrir só as da área em que vai mexer. Atualizar ao tomar decisão arquitetural, descobrir fato
+  do host ou concluir/avançar uma fase.
 
 Conversa com o usuário em **português**. Código, identificadores, comentários e docs técnicas
 (`docs/*.md`) em **inglês**.
@@ -28,13 +30,16 @@ O repositório vive no próprio servidor que roda Crafty e os servidores Minecra
 - Bind em portas já usadas (ver MEMORY.md) ou em `0.0.0.0` por padrão.
 
 **Permitido:** container efêmero de build/test (`docker run --rm golang:<tag>`), e
-containers/imagens que o próprio painel criou com label `craftkeeper.managed=true`.
+containers de teste criados por você na sessão.
 Testes de integração Docker usam label `craftkeeper.managed=true` **e** nome com prefixo
 `craftkeeper-test-`, e limpam só o que criaram.
 
-Nota: o usuário `bruno-mesquita` **não tem acesso** a `/var/run/docker.sock`. Se um comando
-Docker falhar por permissão, pedir ao usuário (ex.: rodar com `! sudo make test`); não
-contornar.
+**Atenção:** o usuário `bruno-mesquita` está no grupo `docker` (verificado em 2026-12-22), então
+nenhum `sudo` barra um comando errado: `docker stop`/`rm` daqui derruba servidor com gente
+jogando. A lista acima vale também para os containers `craftkeeper-*` de produção, apesar da label
+`craftkeeper.managed=true`: só os `craftkeeper-test-*` são descartáveis. Leitura (`docker ps`,
+`logs`, `stats`, `inspect` com `--format`) é livre; não imprimir o env dos containers (pode conter
+a key do CurseForge).
 
 ---
 
@@ -44,18 +49,25 @@ Go **não** está instalado no host. Tudo roda em container pinado via `Makefile
 
 | Alvo | O que faz |
 |---|---|
-| `sudo make check` | gofmt + vet + test + build num só passo (use este) |
+| `make check LOG=.cache/claude-check.log` | gofmt + vet + test + build num só passo (use este) |
 | `make build` | `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/craftkeeper ./cmd/panel` dentro de `golang:<tag exata>` |
 | `make test` | `go test ./...` (com `-race` exige CGO; rodar race em alvo separado se necessário) |
 | `make vet` / `make fmt` | `go vet ./...` / `gofmt -l -w .` |
 | `make css` | Tailwind v4 **standalone CLI** (binário pinado + SHA-256 em `tools/`, gitignored) gera `web/assets/css/app.css`, que é **commitado** |
-| `make run` | Roda o binário em `127.0.0.1:8090` com `DATA_DIR` temporário |
+| `make run` | Não usar aqui: porta 8090 e containers são da produção. Instância de dev abaixo |
 
-Docker roda via `sudo`, que **não funciona dentro do Claude Code** (nem com `!`: sem TTY).
-O usuário roda build/test num terminal próprio, gravando a saída em `.cache/last-run.log`;
-leia esse arquivo em vez de pedir para colar a saída. O container roda como o usuário do host e guarda
-caches em `.cache/` (gitignored). Versões exatas de Go e Tailwind ficam no topo do Makefile
-e no MEMORY.md. `make` pode não estar instalado — ver pendências no MEMORY.md.
+Rode os alvos Go direto, sem `sudo`. O `LOG=` é necessário porque `.cache/last-run.log` fica com
+dono root depois de um `sudo make …` do usuário, e aí o alvo falha no `tee`. Se o usuário disser
+que rodou o check, a saída está em `.cache/last-run.log`; a do deploy, em `.cache/deploy.log`.
+`make check` não olha JavaScript: usar `node --check` nos arquivos alterados.
+
+Para ver a UI/API numa instância isolada (sem Docker: com o socket real, os servidores de produção
+apareceriam como órfãos removíveis, D47):
+`DATA_DIR=$(mktemp -d) LISTEN=127.0.0.1:8099 DOCKER_SOCKET=/nonexistent ./bin/craftkeeper`
+
+`sudo` não funciona dentro do Claude Code (sem TTY). O deploy (`sudo make deploy`) é sempre do
+usuário, num terminal próprio. O container de build roda como o usuário do host e guarda caches em
+`.cache/` (gitignored). Versões exatas de Go e Tailwind ficam no topo do Makefile.
 
 ---
 
@@ -137,7 +149,13 @@ de prometer números.
 ## Fluxo de trabalho
 
 1. Uma fase por vez (spec §17). Fase atual e próximos passos: MEMORY.md.
-2. Antes de editar: ler o código envolvido e o MEMORY.md; reusar o que existe.
-3. Toda feature vem com testes (unit + contrato HTTP/WS quando tocar API). `make test` e `make build` devem passar antes de declarar pronto.
-4. Ao terminar: atualizar MEMORY.md (implementado / testado / planejado) e a doc em `docs/` afetada.
-5. Commits/pushes só quando o usuário pedir.
+2. Antes de editar: ler o código envolvido e as decisões da área; reusar o que existe.
+3. Toda feature vem com testes (unit + contrato HTTP/WS quando tocar API). `make check` deve passar antes de declarar pronto.
+4. Ao terminar: atualizar MEMORY.md (implementado / testado / não verificado ao vivo) e a doc em `docs/` afetada.
+5. Commits/pushes só quando o usuário pedir, direto na `main`: `feat:`/`fix:` com o código, depois `docs:` com docs e MEMORY.md.
+
+### Skills e agente do projeto (`.claude/`)
+
+- `craftkeeper-feature` — tudo o que cada tipo de mudança arrasta junto (rota, migration, audit, config, UI). Usar em toda feature.
+- `diagnose-game-server` — investigar em produção, só leitura, servidor que caiu, reiniciou, travou ou não conecta.
+- Agente `craftkeeper-reviewer` — revisão só leitura do diff contra as regras deste arquivo. Oferecer antes do commit de mudança que toque segurança, Docker, arquivos ou contratos.

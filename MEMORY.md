@@ -3,7 +3,7 @@
 Registro vivo de fatos do host, decisões arquiteturais e estado do projeto.
 Atualizar sempre que algo aqui mudar. Spec completa: [`docs/SPEC.md`](docs/SPEC.md).
 
-Última atualização: **2026-12-20**
+Última atualização: **2026-12-22**
 
 ---
 
@@ -21,10 +21,10 @@ O repositório está **no próprio servidor de produção**.
 | Domínio | brunomesquita.dev (Minecraft: minecraft.brunomesquita.dev) |
 | Go | **não instalado** (build via container) |
 | make | instalado pelo usuário (2026-11-17) |
-| Docker | Engine 29.10.0, API 1.57 (mínima 1.40), containerd v2.4.2; usuário `bruno-mesquita` **sem acesso** a `/var/run/docker.sock` |
+| Docker | Engine 29.10.0, API 1.57 (mínima 1.40), containerd v2.4.2; usuário `bruno-mesquita` **no grupo `docker`** (verificado em 2026-12-22; antes sem acesso): `make check` roda sem sudo, com `LOG=.cache/claude-check.log` |
 | Dados Crafty | `/home/bruno-mesquita/docker/` — **não tocar** |
-| Portas TCP ocupadas | 22, 80, 443, 6881, 7878, 8080, 8096, 8123, 8443, 9696, 25500–25600, 127.0.0.1:8787, 127.0.0.1:35353 |
-| Porta livre escolhida | **8090** |
+| Portas TCP ocupadas | 22, 80, 443, 6881, 7878, 8080, 8096, 8123, 8443, 9696, 25500–25600, 127.0.0.1:8090 (painel em produção), 127.0.0.1:8091, 127.0.0.1:8787, 127.0.0.1:35353 |
+| Porta do painel | **8090** (dev: 8099) |
 
 ---
 
