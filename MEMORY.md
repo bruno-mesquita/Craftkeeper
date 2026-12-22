@@ -646,5 +646,7 @@ Plano: `~/.claude/plans/vamos-add-um-lugar-expressive-waffle-of-f05f9b11-223e-40
 - **Verificado de verdade (2026-12-22):** deploy no ar (binário com as correções finais; rotulado `3a5beef-dirty` porque foi
   feito antes dos commits), sem erros no log e sem interromper o servidor que estava ligado. Servidor Pumpkin criado pelo
   painel: saudável, política D21 conferida no `docker inspect`, um jogador entrou e saiu; ~300 MB de RAM depois da visita.
-- **Não verificado ao vivo:** backup com o jogo rodando pelo painel (aba Backups → criar, deve terminar sem erro); importar
-  um mundo vanilla; consumo com vários jogadores.
+  Dois backups com o jogo rodando: `save-off`, "Saved the game" e `save-on` no console nas duas vezes, nenhuma falha no log
+  do painel, menos de 0,2 s cada (mundo pequeno). Novo deploy às 00:57 UTC, versão `6735504`.
+- **Não verificado ao vivo:** conteúdo do `.zip` e restauração de um backup do Pumpkin; importar um mundo vanilla; consumo
+  com vários jogadores.
