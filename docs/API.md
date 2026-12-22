@@ -43,7 +43,9 @@ unless marked *planned*.
 | 409 | `port_in_use` | The game port is taken on the host when starting |
 | 409 | `modpack_server` | The server runs a modpack (ZIP scripts or a catalog pack), which chooses the game version and owns its mods |
 | 409 | `curseforge_not_configured` | CurseForge needs an API key; none is saved (Settings) |
-| 409 | `mods_unsupported` | The server is vanilla: it has no mod loader |
+| 409 | `mods_unsupported` | The server's software has no mod loader (vanilla, Pumpkin) |
+| 409 | `software_incompatible` | A version change to software of another family (Pumpkin ↔ the others): settings, player lists and world would not follow |
+| 409 | `auto_pause_unsupported` | The server's software cannot pause while empty (Pumpkin) |
 | 409 | `mod_incompatible` | A mod to install is declared incompatible with an installed or planned one |
 | 413 | `payload_too_large` | Body over 64 KiB |
 | 422 | `validation_failed` | Field-level validation error |
@@ -213,9 +215,9 @@ empty) and `create_failed` (the background creation failed; `failure` says why, 
 record is left, and only `DELETE` works). `failure` is empty in every other status. Servers
 whose creation did not finish are removed when the panel restarts.
 `cpu_cores` is a number (0.5 = half a core); it is stored with 0.001-core precision.
-`loader` is `vanilla`, `fabric`, `forge` or `neoforge`. `version` is the Minecraft release
+`loader` (the server software) is `vanilla`, `fabric`, `forge`, `neoforge` or `pumpkin`. `version` is the Minecraft release
 (`"LATEST"` only for vanilla: it follows the newest release on every start). `loader_version`
-is the exact loader build installed (empty for vanilla); it never changes by itself.
+is the exact loader or Pumpkin build installed (empty for vanilla); it never changes by itself.
 `modpack` is the catalog modpack the server runs, or `null` (see Modpacks):
 `{"source": "modrinth"|"curseforge", "project_id", "slug", "version_id", "name", "version_name"}`.
 The pack then sets `loader` and `version`, and `loader_version` is empty (the pack pins it).
@@ -243,10 +245,10 @@ list is still returned, with status `unknown`.
 Body: `{"name", "description"?, "loader"?, "version"?, "loader_version"?, "modpack"?, "memory_mb", "cpu_cores", "port"?, "accept_eula", "start"?}`.
 - `name`: 1–48 printable characters, no surrounding spaces, unique (case-insensitive).
 - `description`: up to 500 characters.
-- `loader`: `vanilla` (default), `fabric`, `forge` or `neoforge`.
-- `version`: vanilla: `"LATEST"` (default) or a release such as `"1.21.4"`. Modded: required,
-  a release the loader supports (see Installers).
-- `loader_version`: modded only; a build listed for that release. Omitted: the recommended build
+- `loader`: `vanilla` (default), `fabric`, `forge`, `neoforge` or `pumpkin`.
+- `version`: vanilla: `"LATEST"` (default) or a release such as `"1.21.4"`. Others: required,
+  a release the software supports (see Installers).
+- `loader_version`: not for vanilla; a build listed for that release. Omitted: the recommended build
   is chosen and stored.
 - `memory_mb`: 512–16384. `cpu_cores`: 0.5 up to the number of host CPUs.
 - `port`: within the configured game port range; omitted or `0` picks the first free one.
@@ -288,7 +290,7 @@ resumes on the next connection attempt (the player's first attempt may time out)
 container then gets `NET_RAW` and runs without `no-new-privileges` (see SECURITY.md).
 Audit `server.auto_pause`.
 `200 Server` · `404` · `409 server_running` · `409 server_busy` (creating or being replaced) ·
-`409 container_missing` · `422` · `502` · `503`.
+`409 container_missing` · `409 auto_pause_unsupported` · `422` · `502` · `503`.
 
 ### `GET /servers/{id}/restart-schedule` — auth
 `200 RestartSchedule`:
@@ -331,6 +333,7 @@ still `creating` answers `409 server_busy`.
 
 Version lists read from the official sources (Mojang, Fabric meta, Forge and NeoForge maven),
 cached for 1 hour. A source that cannot be reached answers `503 installer_unavailable`.
+Pumpkin's list is built into the panel: only the builds whose image it pins.
 
 ### `GET /installers/{loader}/versions` — auth
 `200 {"versions": ["1.21.1", "1.20.1", …]}`: the Minecraft releases the loader supports, newest
@@ -340,7 +343,7 @@ first (no snapshots). For `vanilla` the list starts with `"LATEST"`. Always an a
 ### `GET /installers/{loader}/versions/{minecraft}` — auth
 `200 {"loader_versions": ["47.4.5", "47.3.0", …], "recommended": "47.3.0"}`, newest first.
 Recommended: Fabric's newest stable loader; Forge's promoted build (`recommended`, else
-`latest`); NeoForge's newest non-beta build (else the newest).
+`latest`); NeoForge's newest non-beta build (else the newest); Pumpkin's newest build.
 `404` vanilla, unknown loader or release not supported · `503 installer_unavailable`.
 
 ## Files
@@ -544,7 +547,10 @@ when only `retain` changes, the planned run is kept.
 
 Whitelist, operators and ban lists of a Minecraft server. The lists are read from the game's
 files (`whitelist.json`, `ops.json`, `banned-players.json`, `banned-ips.json`, and
-`white-list` in `server.properties`), so they show what is on disk.
+`white-list` in `server.properties`), so they show what is on disk. Pumpkin keeps the lists in
+`data/` and the settings in `pumpkin.toml` (`white_list`, `enforce_whitelist`,
+`networking.java.online_mode`, `networking.java.max_players`, `op_permission_level`); as it
+forgets `whitelist on|off` on restart, the panel also writes the switch to that file.
 
 - **Running (or starting) server:** every change is sent to the game console (`whitelist
   on|off|add|remove`, `op`, `deop`, `ban`, `pardon`, `ban-ip`, `pardon-ip`), because the running game owns
@@ -629,7 +635,8 @@ container_missing` · `507 insufficient_storage` (no room for the backup) · `50
 docker_unavailable`.
 
 The world directory is `level-name` from `server.properties` (`world` when unset), a path
-inside the server directory. To download it, use `GET /servers/{id}/files/download?path=<it>`
+inside the server directory. For Pumpkin, here and below, the file is `pumpkin.toml` and the
+keys are `default_level_name` and `seed`. To download it, use `GET /servers/{id}/files/download?path=<it>`
 (a zip of the folder).
 
 ### `POST /servers/{id}/version` — auth + CSRF
@@ -637,8 +644,9 @@ Body `{"loader", "version", "loader_version"}` as in `POST /servers` (`loader_ve
 optional: the recommended build). Replaces the container with one for the new version, with
 the same port, limits and files; the old container is only removed once the new one is
 recorded, and any failure puts it back. Downgrades and loader changes are allowed (the game
-cannot convert a world to an older version, and mods must match the loader: the UI warns).
-A recorded crash loop is cleared. `200` with the server · `409 modpack_server` · `422
+cannot convert a world to an older version, and mods must match the loader: the UI warns),
+but only within a family: Pumpkin on one side, everything else on the other.
+A recorded crash loop is cleared. `200` with the server · `409 modpack_server` · `409 software_incompatible` · `422
 validation_failed` · `503 installer_unavailable`. Audit `server.version_change` (target
 `<server name>: <loader> <version> [<build>] → <loader> <version> [<build>]`).
 

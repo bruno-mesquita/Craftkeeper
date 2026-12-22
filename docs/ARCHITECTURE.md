@@ -31,6 +31,22 @@ Interfaces are small and live in the consuming package (for example
 `application/servers/ports.go`). An interface exists only for a real boundary: the container
 runtime, repositories, version sources and the WebSocket adapter.
 
+## Server software
+
+`domain.Software` (`domain/software.go`) describes each kind of server: its family, what it can
+do (mods, auto-pause, pinned builds), its configuration file and where it keeps player lists.
+Services ask it (`sw.Mods`, `sw.Config.Get(…)`) and never compare loader names (D79). To add one:
+
+1. an entry in `domain/software.go` (a new file format also needs a `ConfigFormat`);
+2. its environment and initial files in `application/servers/recipes.go`;
+3. its image, pinned by digest, in `infrastructure/docker` (`gameImages`);
+4. its version list in `application/installers`;
+5. an entry in `SOFTWARE` (`web/assets/js/server-actions.js`) and, for a new family, its settings
+   form in `config-files.js`.
+
+A new Pumpkin release is one entry in `domain.PumpkinReleases` plus its image; keep the old ones,
+or the servers using them can no longer be recreated.
+
 ## Components
 
 | Feature | Application | Infrastructure | Presentation |
@@ -58,8 +74,8 @@ operation on an existing container first inspects it and checks the labels
 `craftkeeper.managed=true` and `craftkeeper.server_id` against the database (D22). Containers the
 panel did not create — Crafty and its servers — are never listed or touched.
 
-Game servers run `itzg/minecraft-server`, one image per Java version, pinned by digest (D19,
-D45). Container policy is fixed (D21): non-root user, no capabilities, `no-new-privileges`,
+Game servers run `itzg/minecraft-server`, one image per Java version, or the official Pumpkin
+image, all pinned by digest (D19, D45, D79). Container policy is fixed (D21): non-root user, no capabilities, `no-new-privileges`,
 memory/CPU/PID limits, bounded logs, default bridge network. Auto-pause (D77, per server) adds
 `NET_RAW` and drops `no-new-privileges` for the image's wake-up listener; the panel reads the
 image's pause marker (`/data/.paused`) to report `paused`, skips pinging a paused game, and

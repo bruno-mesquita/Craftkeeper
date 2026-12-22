@@ -41,6 +41,7 @@ _Em breve._
 **Servidores**
 - Criação em segundo plano: Vanilla, Fabric, Forge e NeoForge, com versões lidas das fontes
   oficiais (Mojang, Fabric, Forge, NeoForge) e fixadas na criação.
+- Experimental: [Pumpkin](https://pumpkinmc.org/), um servidor leve escrito em Rust.
 - A imagem Java certa para cada versão do Minecraft, fixada por digest.
 - Troca de versão ou loader (com backup de segurança), limites de RAM e CPU.
 - Detecção de crash loop: servidor preso reiniciando é parado e marcado como `crashed`, com o

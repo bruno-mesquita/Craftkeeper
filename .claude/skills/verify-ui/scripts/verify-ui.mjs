@@ -1,5 +1,5 @@
 // Drives the real panel binary in a headless browser, away from production: temporary data
-// directory, its own port, and a fake Docker socket with two made-up servers.
+// directory, its own port, and a fake Docker socket with a few made-up servers.
 //
 //   node verify-ui.mjs --out <dir> [--steps <file.mjs>] [--only <text>]
 //
@@ -24,6 +24,7 @@ const SIZES = { desktop: { width: 1280, height: 800 }, mobile: { width: 390, hei
 const GAME_PORTS = '39601-39700';
 const servers = {
   stopped: { id: 'A'.repeat(26), cid: 'a'.repeat(64), name: 'Vanilla stopped', loader: 'vanilla', loaderVersion: '', port: 39601, state: 'exited' },
+  pumpkin: { id: 'C'.repeat(26), cid: 'c'.repeat(64), name: 'Pumpkin stopped', loader: 'pumpkin', version: '26.4', loaderVersion: '0.3.0', port: 39603, state: 'exited' },
   running: { id: 'B'.repeat(26), cid: 'b'.repeat(64), name: 'Fabric running', loader: 'fabric', loaderVersion: '0.17.2', port: 39602, state: 'running' },
 };
 
@@ -59,7 +60,7 @@ const freePort = () => new Promise((done, fail) => {
   });
 });
 
-// fakeDocker answers only what the panel needs to show the two servers and move them between
+// fakeDocker answers only what the panel needs to show the servers and move them between
 // running and exited. Everything else is 501.
 function fakeDocker(socket) {
   const events = new Set();
@@ -149,10 +150,14 @@ function seed(data) {
   const now = Math.floor(Date.now() / 1000);
   for (const s of Object.values(servers)) {
     db.prepare(`INSERT INTO servers (id, name, game, loader, version, loader_version, memory_mb, cpu_millicores, port, container_id, created_at, updated_at)
-      VALUES (?, ?, 'minecraft', ?, '1.21.1', ?, 4096, 2000, ?, ?, ?, ?)`).run(s.id, s.name, s.loader, s.loaderVersion, s.port, s.cid, now, now);
+      VALUES (?, ?, 'minecraft', ?, ?, ?, 4096, 2000, ?, ?, ?, ?)`).run(s.id, s.name, s.loader, s.version ?? '1.21.1', s.loaderVersion, s.port, s.cid, now, now);
     const dir = join(data, 'servers', s.id);
     mkdirSync(join(dir, 'logs'), { recursive: true });
     mkdirSync(join(dir, 'world'));
+    if (s.loader === 'pumpkin') {
+      writeFileSync(join(dir, 'pumpkin.toml'), 'seed = "42"\nwhite_list = true\n\n[networking.java]\nmotd = "A test server"\nmax_players = 20\n');
+      continue;
+    }
     writeFileSync(join(dir, 'server.properties'), `motd=A test server\nonline-mode=false\nserver-port=25565\nwhite-list=true\n`);
     writeFileSync(join(dir, 'logs/latest.log'), '[12:00:00] [Server thread/INFO]: Done (5.123s)!\n');
     writeFileSync(join(dir, 'whitelist.json'), JSON.stringify([{ uuid: 'b50ad385-829d-3141-a216-7e7d7539ba7f', name: 'Notch' }]));

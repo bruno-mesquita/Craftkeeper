@@ -41,6 +41,7 @@ _Coming soon._
 **Servers**
 - Create servers in the background: Vanilla, Fabric, Forge and NeoForge, with versions read
   from the official sources (Mojang, Fabric, Forge, NeoForge) and pinned at creation.
+- Experimental: [Pumpkin](https://pumpkinmc.org/), a lightweight server written in Rust.
 - The right Java image per Minecraft version, pinned by digest.
 - Change Minecraft version or loader (with a safety backup), set RAM and CPU limits.
 - Crash-loop detection: a server stuck restarting is stopped and flagged `crashed`, with the

@@ -6,8 +6,8 @@ description: Use after changing anything under web/ (pages, components, styles, 
 # Verify the UI in a real browser
 
 `make check` never executes the JavaScript. This skill runs the real binary in a headless browser,
-isolated from production: temporary data, a free port, and a fake Docker socket with two invented
-servers (vanilla stopped, Fabric running). Never point a browser test at port 8090.
+isolated from production: temporary data, a free port, and a fake Docker socket with three
+invented servers (vanilla stopped, Fabric running, Pumpkin stopped). Never point a browser test at port 8090.
 
 ## Run
 

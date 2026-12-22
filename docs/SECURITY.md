@@ -61,6 +61,9 @@ numbers (`Dnn`) refer to [`../MEMORY.md`](../MEMORY.md).
   of the image (e.g. `sudo`) could become uid 0 inside the container, with no capability but
   `NET_RAW`. Off by default, turned on per server.
 - Images are pinned by digest, so the daemon verifies their content (D19, D45).
+- Pumpkin servers run the project's own image (`ghcr.io/pumpkin-mc/pumpkin`) under the same policy
+  (D79). They are created with its telemetry and Bedrock listener off; deleting `pumpkin.toml`
+  brings the game's defaults (both on) back. The Bedrock port is never published.
 
 ## Filesystem
 
