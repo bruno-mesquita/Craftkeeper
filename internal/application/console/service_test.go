@@ -262,11 +262,14 @@ func TestSubscribersShareOneFeed(t *testing.T) {
 
 func TestHistoryIsBounded(t *testing.T) {
 	h := newHarness(t)
-	_, unsub := h.subscribe(t)
+	a, unsub := h.subscribe(t)
 	defer unsub()
 	call := h.nextCall(t)
 	for i := range HistoryLines + 100 {
 		call.lines <- domain.ConsoleLine{Text: strings.Repeat("x", i%7) + string(rune('a'+i%26)), Time: time.Unix(int64(i), 0)}
+	}
+	// Sending only hands the line over; once a viewer gets the last one, it is in the history.
+	for last := time.Unix(HistoryLines+99, 0); !a.next(t).Line.Time.Equal(last); {
 	}
 	c, unsub2 := h.subscribe(t)
 	defer unsub2()
