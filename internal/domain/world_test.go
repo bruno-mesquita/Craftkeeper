@@ -2,33 +2,6 @@ package domain
 
 import "testing"
 
-func TestLevelName(t *testing.T) {
-	for props, want := range map[string]string{
-		"":                            "world",
-		"level-name=\n":               "world",
-		"level-name=survival\r\n":     "survival",
-		"level-name= maps/one/ \n":    "maps/one",
-		"motd=x\nlevel-name=./w//x\n": "w/x",
-	} {
-		if got, err := LevelName(props); err != nil || got != want {
-			t.Errorf("%q: %q, %v", props, got, err)
-		}
-	}
-	for _, props := range []string{"level-name=../up\n", "level-name=.\n", "level-name=/\n", "level-name=a\\\\b\n"} {
-		if got, err := LevelName(props); err == nil {
-			t.Errorf("%q accepted as %q", props, got)
-		}
-	}
-}
-
-func TestOpLevel(t *testing.T) {
-	for props, want := range map[string]int{"": 4, "op-permission-level=2\n": 2, "op-permission-level=9\n": 4, "op-permission-level=1\r\n": 1} {
-		if got := OpLevel(props); got != want {
-			t.Errorf("%q: %d", props, got)
-		}
-	}
-}
-
 func TestValidateSeed(t *testing.T) {
 	for _, ok := range []string{"", "-42", "a seed with spaces", "🌱"} {
 		if err := ValidateSeed(ok); err != nil {

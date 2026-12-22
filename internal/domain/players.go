@@ -7,7 +7,6 @@ import (
 	"net/netip"
 	"regexp"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -115,9 +114,6 @@ func ParseUUID(s string) (string, error) {
 // IsOfflineUUID reports whether a canonical UUID is a version 3 (offline-mode) UUID, which
 // has no Mojang account behind it.
 func IsOfflineUUID(uuid string) bool { return len(uuid) == 36 && uuid[14] == '3' }
-
-// BanTimestamp formats a time the way Minecraft writes "created" in its ban lists.
-func BanTimestamp(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05 -0700") }
 
 // ParsePlayerList decodes the JSON array of a player list file. Empty content is an empty list.
 func ParsePlayerList[T any](file, content string) ([]T, error) {

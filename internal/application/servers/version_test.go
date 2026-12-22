@@ -37,7 +37,7 @@ func TestChangeVersion(t *testing.T) {
 	}
 	spec := e.rt.specs[got.ContainerID]
 	env := strings.Join(spec.Env, " ")
-	if spec.Java != domain.Java21 || spec.Port != 25602 || spec.MemoryMB != in.MemoryMB || spec.CPUMillicores != in.CPUMillicores ||
+	if spec.Image != domain.Java21 || spec.Port != 25602 || spec.MemoryMB != in.MemoryMB || spec.CPUMillicores != in.CPUMillicores ||
 		!strings.Contains(env, "TYPE=FABRIC") || !strings.Contains(env, "FABRIC_LOADER_VERSION=0.20.1") {
 		t.Fatalf("spec = %+v", spec)
 	}
@@ -56,7 +56,7 @@ func TestChangeVersion(t *testing.T) {
 
 	// Downgrade back to vanilla is allowed.
 	if got, err = e.svc.ChangeVersion(ctx, v.ID, VersionInput{Loader: domain.LoaderVanilla, Version: "1.20.1"}, e.actor); err != nil ||
-		got.LoaderVersion != "" || e.rt.specs[got.ContainerID].Java != domain.Java17 {
+		got.LoaderVersion != "" || e.rt.specs[got.ContainerID].Image != domain.Java17 {
 		t.Fatalf("downgrade: %+v, %v", got, err)
 	}
 }

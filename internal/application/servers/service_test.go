@@ -338,9 +338,9 @@ func TestCreateModded(t *testing.T) {
 		}
 		spec := e.rt.specs[v.ContainerID]
 		env := strings.Join(spec.Env, " ")
-		if spec.Java != c.wantJava || !strings.Contains(env, c.wantEnv) ||
+		if spec.Image != c.wantJava || !strings.Contains(env, c.wantEnv) ||
 			!strings.Contains(env, "TYPE="+strings.ToUpper(c.loader)) || !strings.Contains(env, "VERSION="+c.mc) {
-			t.Fatalf("%s: java %s env %v", c.name, spec.Java, spec.Env)
+			t.Fatalf("%s: java %s env %v", c.name, spec.Image, spec.Env)
 		}
 		if got := e.rt.pulled[len(e.rt.pulled)-1]; got != c.wantJava {
 			t.Fatalf("%s: pulled %s", c.name, got)
@@ -352,7 +352,7 @@ func TestCreateModded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if spec := e.rt.specs[v.ContainerID]; spec.Java != domain.Java25 || strings.Contains(strings.Join(spec.Env, " "), "LOADER") ||
+	if spec := e.rt.specs[v.ContainerID]; spec.Image != domain.Java25 || strings.Contains(strings.Join(spec.Env, " "), "LOADER") ||
 		strings.Contains(strings.Join(spec.Env, " "), "FORGE") || v.LoaderVersion != "" {
 		t.Fatalf("vanilla spec = %+v", spec)
 	}

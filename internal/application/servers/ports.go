@@ -29,7 +29,7 @@ type EventSource interface {
 // ContainerRuntime runs server containers. Every method that touches an existing container
 // takes the server ID and refuses containers that do not carry it (domain.ErrNotManaged).
 type ContainerRuntime interface {
-	EnsureImage(ctx context.Context, java string) error
+	EnsureImage(ctx context.Context, image string) error // image: see domain.ImageFor
 	Create(ctx context.Context, spec domain.ContainerSpec) (string, error)
 	Inspect(ctx context.Context, id, serverID string) (domain.ContainerState, error)
 	States(ctx context.Context) ([]domain.ContainerState, error)
@@ -53,7 +53,8 @@ type Installers interface {
 
 // DataDirs owns the per-server data directories.
 type DataDirs interface {
-	Create(id string) (string, error)
+	// Create makes a server's directory with its initial text files (path → content).
+	Create(id string, files map[string]string) (string, error)
 	Path(id string) (string, error)
 	Remove(id string) error
 	Archive(id string) error

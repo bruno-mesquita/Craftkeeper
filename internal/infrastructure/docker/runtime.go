@@ -17,27 +17,46 @@ import (
 	"github.com/bruno-mesquita/Craftkeeper/internal/domain"
 )
 
-// Game server images (itzg/minecraft-server release 2026.11.0), one per Java runtime, each
-// pinned by the digest of its multi-arch index. Pulling by digest makes the content verified
-// by the daemon; the tags are informational. Digests read from Docker Hub on 2026-11-17.
-const imageRepo = "itzg/minecraft-server"
-
-type gameImage struct{ tag, digest string }
-
-var gameImages = map[string]gameImage{
-	domain.Java8:  {"2026.11.0-java8", "sha256:91c8edad666c51ce0148022931dac327c973e6d8084cddb0e9090e2c60622f9c"},
-	domain.Java17: {"2026.11.0-java17", "sha256:35f069ed801f4b14655acb52fdb7745dccfe69399867f57608ae4136a32c3c9e"},
-	domain.Java21: {"2026.11.0-java21", "sha256:5fbaa7d1eb8d5575cd009c247f872d1fd6b5cd0f096e8ea173648cd4e43d52d4"},
-	domain.Java25: {"2026.11.0", "sha256:8d5080d8dcd0a2629c2e4f248678373a337a40537ad6ef2857c7dbcda6e3eadd"},
+// Game server images, by the names domain.ImageFor gives them, each pinned by the digest of its
+// multi-arch index. Pulling by digest makes the content verified by the daemon; the tags are
+// informational.
+type gameImage struct {
+	repo, tag, digest string
+	dataDir           string   // where the server directory is mounted
+	entrypoint, cmd   []string // what the container runs
 }
 
-// imageFor returns the pinned image reference of a Java runtime.
-func imageFor(java string) (gameImage, string, error) {
-	img, ok := gameImages[java]
+func (i gameImage) ref() string { return i.repo + "@" + i.digest }
+
+// javaImage is an itzg/minecraft-server image (release 2026.11.0), one per Java runtime.
+// Digests read from Docker Hub on 2026-11-17.
+func javaImage(tag, digest string) gameImage {
+	return gameImage{repo: "itzg/minecraft-server", tag: tag, digest: digest, dataDir: "/data",
+		entrypoint: []string{"/bin/sh", "-c"}, cmd: []string{serverEntrypoint}}
+}
+
+// pumpkinImage is an official Pumpkin release. It keeps everything in its working directory.
+func pumpkinImage(tag, digest string) gameImage {
+	return gameImage{repo: "ghcr.io/pumpkin-mc/pumpkin", tag: tag, digest: digest, dataDir: "/pumpkin",
+		entrypoint: []string{"pumpkin"}, cmd: []string{}}
+}
+
+var gameImages = map[string]gameImage{
+	domain.Java8:  javaImage("2026.11.0-java8", "sha256:91c8edad666c51ce0148022931dac327c973e6d8084cddb0e9090e2c60622f9c"),
+	domain.Java17: javaImage("2026.11.0-java17", "sha256:35f069ed801f4b14655acb52fdb7745dccfe69399867f57608ae4136a32c3c9e"),
+	domain.Java21: javaImage("2026.11.0-java21", "sha256:5fbaa7d1eb8d5575cd009c247f872d1fd6b5cd0f096e8ea173648cd4e43d52d4"),
+	domain.Java25: javaImage("2026.11.0", "sha256:8d5080d8dcd0a2629c2e4f248678373a337a40537ad6ef2857c7dbcda6e3eadd"),
+	// Digest read from ghcr.io on 2026-12-22.
+	domain.PumpkinImage("0.3.0"): pumpkinImage("0.3.0_26.4-26.70", "sha256:5f3f8de8da4222d34e6fa2f217b5e93cf7e421248feab449b32ffa3005ea9aa5"),
+}
+
+// imageFor returns the pinned image with the given name.
+func imageFor(name string) (gameImage, error) {
+	img, ok := gameImages[name]
 	if !ok {
-		return gameImage{}, "", fmt.Errorf("docker: unknown java runtime %q", java)
+		return gameImage{}, fmt.Errorf("docker: unknown game image %q", name)
 	}
-	return img, imageRepo + "@" + img.digest, nil
+	return img, nil
 }
 
 // Fixed container policy.
@@ -68,16 +87,16 @@ func NewRuntime(c *Client, uid, gid int) *Runtime {
 	return &Runtime{client: c, user: fmt.Sprintf("%d:%d", uid, gid)}
 }
 
-// EnsureImage pulls the pinned image of a Java runtime unless the daemon already has it.
-func (r *Runtime) EnsureImage(ctx context.Context, java string) error {
-	img, ref, err := imageFor(java)
+// EnsureImage pulls a pinned game image unless the daemon already has it.
+func (r *Runtime) EnsureImage(ctx context.Context, name string) error {
+	img, err := imageFor(name)
 	if err != nil {
 		return err
 	}
 	r.pullLock.Lock()
 	defer r.pullLock.Unlock()
 
-	_, err = r.client.call(ctx, http.MethodGet, "/images/"+ref+"/json", nil, defaultTimeout, 0, nil)
+	_, err = r.client.call(ctx, http.MethodGet, "/images/"+img.ref()+"/json", nil, defaultTimeout, 0, nil)
 	var apiErr *apiError
 	if err == nil {
 		return nil
@@ -85,15 +104,15 @@ func (r *Runtime) EnsureImage(ctx context.Context, java string) error {
 	if !errors.As(err, &apiErr) || apiErr.status != http.StatusNotFound {
 		return mapError("inspect image", err)
 	}
-	return r.pull(ctx, img.digest)
+	return r.pull(ctx, img)
 }
 
 // pull streams POST /images/create until EOF. Docker reports failures inside the stream
 // (HTTP status stays 200), so every message is checked for an error.
-func (r *Runtime) pull(ctx context.Context, digest string) error {
+func (r *Runtime) pull(ctx context.Context, img gameImage) error {
 	ctx, cancel := context.WithTimeout(ctx, pullTimeout)
 	defer cancel()
-	q := url.Values{"fromImage": {imageRepo}, "tag": {digest}}
+	q := url.Values{"fromImage": {img.repo}, "tag": {img.digest}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://docker"+apiVersion+"/images/create?"+q.Encode(), nil)
 	if err != nil {
 		return err
@@ -209,15 +228,15 @@ func (r *Runtime) Create(ctx context.Context, spec domain.ContainerSpec) (string
 	if spec.Port < 1 || spec.Port > 65535 {
 		return "", fmt.Errorf("docker: invalid port %d", spec.Port)
 	}
-	_, ref, err := imageFor(spec.Java)
+	img, err := imageFor(spec.Image)
 	if err != nil {
 		return "", err
 	}
 
 	body := createRequest{
-		Image:      ref,
-		Entrypoint: []string{"/bin/sh", "-c"},
-		Cmd:        []string{serverEntrypoint},
+		Image:      img.ref(),
+		Entrypoint: img.entrypoint,
+		Cmd:        img.cmd,
 		User:       r.user,
 		Env:        spec.Env,
 		Labels: map[string]string{
@@ -229,7 +248,7 @@ func (r *Runtime) Create(ctx context.Context, spec domain.ContainerSpec) (string
 		OpenStdin:    true, // the console (phase 4) attaches to stdin without recreating the container
 		StopTimeout:  stopTimeoutSeconds,
 		HostConfig: hostConfig{
-			Binds:        []string{spec.DataDir + ":/data"},
+			Binds:        []string{spec.DataDir + ":" + img.dataDir},
 			PortBindings: map[string][]portBinding{gamePort: {{HostIP: gameBindIP, HostPort: strconv.Itoa(spec.Port)}}},
 			PidsLimit:    pidsLimit,
 			CapDrop:      []string{"ALL"},
@@ -334,8 +353,8 @@ func (r *Runtime) Start(ctx context.Context, id, serverID string) error {
 	return r.action(ctx, id, serverID, "start", "/start", defaultTimeout, 0)
 }
 
-// Stop asks the game to stop (SIGTERM, which the image turns into a "stop" command so the
-// world is saved) and kills it after the stop timeout.
+// Stop asks the game to stop (SIGTERM: the itzg images turn it into a "stop" command, Pumpkin
+// handles it itself; both save the world) and kills it after the stop timeout.
 func (r *Runtime) Stop(ctx context.Context, id, serverID string) error {
 	return r.action(ctx, id, serverID, "stop", "/stop?t="+strconv.Itoa(stopTimeoutSeconds), stopCallTimeout, 0)
 }

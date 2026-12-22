@@ -124,7 +124,7 @@ func TestCreateContainerPolicy(t *testing.T) {
 	d.on("POST /containers/create", http.StatusCreated, `{"Id":"`+idRunning+`","Warnings":[]}`)
 
 	id, err := r.Create(context.Background(), domain.ContainerSpec{
-		ServerID: serverID, Game: "minecraft", Java: domain.Java17, Env: []string{"EULA=TRUE"}, DataDir: "/var/lib/craftkeeper/servers/" + serverID,
+		ServerID: serverID, Game: "minecraft", Image: domain.Java17, Env: []string{"EULA=TRUE"}, DataDir: "/var/lib/craftkeeper/servers/" + serverID,
 		Port: 25601, MemoryMB: 2048, CPUMillicores: 1500,
 	})
 	if err != nil || id != idRunning {
@@ -182,7 +182,7 @@ func TestCreateAutoPausePolicy(t *testing.T) {
 	r, d := newRuntime(t)
 	d.on("POST /containers/create", http.StatusCreated, `{"Id":"`+idRunning+`","Warnings":[]}`)
 	if _, err := r.Create(context.Background(), domain.ContainerSpec{
-		ServerID: serverID, Game: "minecraft", Java: domain.Java17, DataDir: "/var/lib/craftkeeper/servers/" + serverID,
+		ServerID: serverID, Game: "minecraft", Image: domain.Java17, DataDir: "/var/lib/craftkeeper/servers/" + serverID,
 		Port: 25601, MemoryMB: 2048, CPUMillicores: 1500, AutoPause: true,
 	}); err != nil {
 		t.Fatal(err)
@@ -206,15 +206,15 @@ func TestCreateAutoPausePolicy(t *testing.T) {
 
 func TestCreateRejectsBadSpecs(t *testing.T) {
 	r, d := newRuntime(t)
-	good := domain.ContainerSpec{ServerID: serverID, Java: domain.Java25, DataDir: "/data/x", Port: 25601, MemoryMB: 512, CPUMillicores: 500}
+	good := domain.ContainerSpec{ServerID: serverID, Image: domain.Java25, DataDir: "/data/x", Port: 25601, MemoryMB: 512, CPUMillicores: 500}
 	for name, mutate := range map[string]func(*domain.ContainerSpec){
 		"server id":     func(s *domain.ContainerSpec) { s.ServerID = "../x" },
 		"relative dir":  func(s *domain.ContainerSpec) { s.DataDir = "data" },
 		"colon in dir":  func(s *domain.ContainerSpec) { s.DataDir = "/data:/etc" },
 		"invalid port":  func(s *domain.ContainerSpec) { s.Port = 0 },
 		"too high port": func(s *domain.ContainerSpec) { s.Port = 70000 },
-		"no java":       func(s *domain.ContainerSpec) { s.Java = "" },
-		"unknown java":  func(s *domain.ContainerSpec) { s.Java = "java11" },
+		"no image":      func(s *domain.ContainerSpec) { s.Image = "" },
+		"unknown image": func(s *domain.ContainerSpec) { s.Image = "java11" },
 	} {
 		spec := good
 		mutate(&spec)
@@ -382,5 +382,52 @@ func TestInspectReadsRestartCount(t *testing.T) {
 	st, err := r.Inspect(context.Background(), idRunning, serverID)
 	if err != nil || st.RestartCount != 4 || st.Status() != domain.StatusRestarting {
 		t.Fatalf("inspect = %+v, %v", st, err)
+	}
+}
+
+// Pumpkin has its own image and directory; the container policy is the one of every server.
+func TestCreatePumpkin(t *testing.T) {
+	create := func(image string) map[string]any {
+		r, d := newRuntime(t)
+		d.on("POST /containers/create", http.StatusCreated, `{"Id":"`+idRunning+`","Warnings":[]}`)
+		if _, err := r.Create(context.Background(), domain.ContainerSpec{
+			ServerID: serverID, Game: "minecraft", Image: image, Env: []string{}, DataDir: "/srv/" + serverID,
+			Port: 25601, MemoryMB: 1024, CPUMillicores: 1000,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal([]byte(d.bodies["POST /containers/create"]), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got, java := create("pumpkin-0.3.0"), create(domain.Java25)
+	text := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	if got["Image"] != "ghcr.io/pumpkin-mc/pumpkin@sha256:5f3f8de8da4222d34e6fa2f217b5e93cf7e421248feab449b32ffa3005ea9aa5" ||
+		text(got["Entrypoint"]) != `["pumpkin"]` || text(got["Cmd"]) != `[]` {
+		t.Errorf("image %v, entrypoint %v, cmd %v", got["Image"], got["Entrypoint"], got["Cmd"])
+	}
+	binds := got["HostConfig"].(map[string]any)["Binds"]
+	if text(binds) != `["/srv/`+serverID+`:/pumpkin"]` {
+		t.Errorf("binds = %v", binds)
+	}
+	for _, m := range []map[string]any{got, java} {
+		delete(m, "Image")
+		delete(m, "Entrypoint")
+		delete(m, "Cmd")
+		delete(m["HostConfig"].(map[string]any), "Binds")
+	}
+	if text(got) != text(java) {
+		t.Errorf("policy differs:\n%s\n%s", text(got), text(java))
+	}
+}
+
+func TestEveryPumpkinReleaseHasAnImage(t *testing.T) {
+	for _, rel := range domain.PumpkinReleases {
+		img, err := imageFor(domain.PumpkinImage(rel.Build))
+		if err != nil || !strings.HasPrefix(img.tag, rel.Build+"_"+rel.Minecraft+"-") {
+			t.Errorf("%+v: tag %q, %v", rel, img.tag, err)
+		}
 	}
 }

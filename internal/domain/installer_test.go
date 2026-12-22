@@ -2,19 +2,6 @@ package domain
 
 import "testing"
 
-func TestValidateLoader(t *testing.T) {
-	for _, l := range []string{"vanilla", "fabric", "forge", "neoforge"} {
-		if err := ValidateLoader(l); err != nil {
-			t.Errorf("%q: %v", l, err)
-		}
-	}
-	for _, l := range []string{"", "paper", "Forge", "forge "} {
-		if err := ValidateLoader(l); err == nil {
-			t.Errorf("%q accepted", l)
-		}
-	}
-}
-
 func TestValidLoaderVersion(t *testing.T) {
 	for _, v := range []string{"0.16.10", "47.3.0", "14.23.5.2859", "21.1.77", "20.4.80-beta", "26.3.0.110"} {
 		if !ValidLoaderVersion(v) {

@@ -4,9 +4,10 @@
 // needs a stopped server and the panel makes a full backup first, so the requests can take
 // minutes on big worlds.
 import { api, upload } from './api.js';
+import { configFor } from './config-files.js';
 import { openDialog } from './dialog.js';
 import { clearFormError, field, formValues, h, showFormError, toast } from './dom.js';
-import { LOADERS, STOPPED, gameVersion } from './server-actions.js';
+import { SOFTWARE, STOPPED, gameVersion, softwareName } from './server-actions.js';
 import { compareVersions, versionFields } from './version-fields.js';
 
 const BACKUP_NOTE = 'A full backup of the server is made first (Backups tab); restore it to undo.';
@@ -18,6 +19,7 @@ export function mountWorldManager(root, { id, onChanged, onRestored }) {
   let busy = ''; // what is in progress, shown instead of the buttons' state
 
   const versionLabel = h('p', { class: 'text-sm' });
+  const versionNote = h('p', { class: 'text-xs text-muted' });
   const versionBtn = h('button', { class: 'btn', type: 'button' }, 'Change version…');
   const worldLabel = h('p', { class: 'text-sm' });
   const downloadLink = h('a', { class: 'btn', download: '' }, 'Download world');
@@ -29,8 +31,7 @@ export function mountWorldManager(root, { id, onChanged, onRestored }) {
     h('div', { class: 'flex flex-col gap-2' },
       h('h2', { class: 'text-sm font-semibold' }, 'Game version'),
       h('div', { class: 'flex flex-wrap items-center justify-between gap-2' }, versionLabel, versionBtn),
-      h('p', { class: 'text-xs text-muted' },
-        'Changing the version or loader recreates the container with the same port, limits and files. Mods must match the new loader and version.')),
+      versionNote),
     h('div', { class: 'mt-6 flex flex-col gap-2 border-t border-border pt-4' },
       h('h2', { class: 'text-sm font-semibold' }, 'World'),
       h('div', { class: 'flex flex-wrap items-center justify-between gap-2' },
@@ -44,7 +45,12 @@ export function mountWorldManager(root, { id, onChanged, onRestored }) {
   const stopped = () => STOPPED.has(server?.status);
 
   function render() {
-    if (server) versionLabel.textContent = gameVersion(server);
+    if (server) {
+      versionLabel.textContent = gameVersion(server);
+      versionNote.textContent = SOFTWARE[server.loader]?.family === 'java'
+        ? 'Changing the version or loader recreates the container with the same port, limits and files. Mods must match the new loader and version.'
+        : 'Changing the version recreates the container with the same port, limits and files.';
+    }
     worldLabel.replaceChildren('Folder ', h('code', { class: 'font-mono' }, world));
     downloadLink.href = `/api/v1/servers/${id}/files/download?path=${encodeURIComponent(world)}`;
     const off = !stopped() || Boolean(busy);
@@ -57,11 +63,13 @@ export function mountWorldManager(root, { id, onChanged, onRestored }) {
   }
 
   async function load() {
+    if (!server) return; // setServer loads once it is known
+    const config = configFor(server.loader);
     try {
-      const props = await api('GET', `/servers/${id}/files/content?path=server.properties`);
-      world = levelName(props.content);
+      const { content } = await api('GET', `/servers/${id}/files/content?path=${encodeURIComponent(config.file)}`);
+      world = config.parse(content).values.get(config.worldKey)?.trim() || 'world';
     } catch {
-      world = 'world'; // no server.properties until the first start
+      world = 'world'; // no configuration file until the first start
     }
     try {
       modpack = Boolean((await api('GET', `/servers/${id}/modpack`)).start_script);
@@ -103,7 +111,7 @@ export function mountWorldManager(root, { id, onChanged, onRestored }) {
         lines.push(`Downgrade: Minecraft does not convert worlds to older versions. ${v.version} may refuse to load or corrupt the world made by ${server.version}.`);
       }
       if (v.loader && v.loader !== server.loader) {
-        lines.push(`Loader change (${LOADERS[server.loader]} → ${LOADERS[v.loader]}): mods in the mods folder made for ${LOADERS[server.loader]} can keep the server from starting.`);
+        lines.push(`Loader change (${softwareName(server.loader)} → ${softwareName(v.loader)}): mods in the mods folder made for ${softwareName(server.loader)} can keep the server from starting.`);
       }
       warning.textContent = lines.join(' ');
       warning.hidden = !lines.length;
@@ -141,7 +149,8 @@ export function mountWorldManager(root, { id, onChanged, onRestored }) {
   });
 
   resetBtn.addEventListener('click', () => {
-    const seed = h('input', { class: 'input', name: 'seed', maxlength: '64', autocomplete: 'off', placeholder: 'keep the current setting' });
+    const config = configFor(server.loader);
+    const seed = h('input', { class: 'input', name: 'seed', maxlength: '64', autocomplete: 'off', placeholder: config.keepsSeed ? 'random' : 'keep the current setting' });
     const confirmName = h('input', { class: 'input', name: 'confirm', autocomplete: 'off', spellcheck: 'false' });
     const button = h('button', { class: 'btn btn-danger', type: 'submit', disabled: true }, 'Back up and reset');
     const cancel = h('button', { class: 'btn btn-ghost', type: 'button' }, 'Cancel');
@@ -149,7 +158,9 @@ export function mountWorldManager(root, { id, onChanged, onRestored }) {
       h('p', { class: 'text-sm text-muted' },
         `The folder ${world} is deleted; the game generates a new world on the next start. Players, configuration and mods are kept.`),
       field('New seed (optional)', seed),
-      h('p', { class: 'text-xs text-muted' }, 'Leave empty to keep level-seed as it is (empty there means a random seed).'),
+      h('p', { class: 'text-xs text-muted' }, config.keepsSeed
+        ? 'Leave empty for a random seed.'
+        : `Leave empty to keep ${config.seedKey} as it is (empty there means a random seed).`),
       field(`Type ${server.name} to confirm`, confirmName),
       h('p', { class: 'text-xs text-muted' }, BACKUP_NOTE),
       h('p', { class: 'form-error', 'data-error': true, role: 'alert', hidden: true }),
@@ -167,7 +178,7 @@ export function mountWorldManager(root, { id, onChanged, onRestored }) {
       cancel.disabled = true;
       button.textContent = 'Backing up…';
       try {
-        await run('Backing up the server and resetting its world…', () => api('POST', `/servers/${id}/world/reset`, s ? { seed: s } : {}));
+        await run('Backing up the server and resetting its world…', () => api('POST', `/servers/${id}/world/reset`, s || config.keepsSeed ? { seed: s } : {}));
         close();
         onRestored?.();
         toast('World reset. A new one is generated on the next start.', 'success');
@@ -238,23 +249,13 @@ export function mountWorldManager(root, { id, onChanged, onRestored }) {
   return {
     // setServer follows the page's server view.
     setServer(next) {
+      const first = !server;
       const wasStopped = stopped();
       server = next;
-      if (stopped() && !wasStopped) load(); // the game may have written server.properties
+      // First view, or the game may have written its configuration file meanwhile.
+      if (first || (stopped() && !wasStopped)) load();
       render();
     },
     refresh: load,
   };
-}
-
-// levelName reads level-name from server.properties text ("world" when unset).
-function levelName(content) {
-  for (const line of content.split('\n')) {
-    const [key, ...rest] = line.replace(/\r$/, '').split('=');
-    if (key === 'level-name') {
-      const v = rest.join('=').trim();
-      return v || 'world';
-    }
-  }
-  return 'world';
 }

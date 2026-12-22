@@ -35,8 +35,23 @@ func NewService(src VersionSource, ttl time.Duration) *Service {
 			domain.LoaderFabric:   ttlcache.New(ttl, src.Fabric),
 			domain.LoaderForge:    ttlcache.New(ttl, src.Forge),
 			domain.LoaderNeoForge: ttlcache.New(ttl, src.NeoForge),
+			domain.LoaderPumpkin:  ttlcache.New(ttl, pumpkin),
 		},
 	}
+}
+
+// pumpkin lists the builds whose images the panel pins: no network involved.
+func pumpkin(context.Context) (catalog, error) {
+	c := catalog{}
+	for _, r := range domain.PumpkinReleases { // newest first
+		lv := c[r.Minecraft]
+		if lv.Recommended == "" {
+			lv.Recommended = r.Build
+		}
+		lv.Versions = append(lv.Versions, r.Build)
+		c[r.Minecraft] = lv
+	}
+	return c, nil
 }
 
 // MinecraftVersions lists the game versions a loader can install, newest first. Vanilla
@@ -74,17 +89,18 @@ func (s *Service) LoaderVersions(ctx context.Context, loader, mcVersion string) 
 // the requested one if it exists, the recommended one when none was requested, and "" for
 // vanilla. Vanilla never needs the network: the game image resolves its version itself.
 func (s *Service) Resolve(ctx context.Context, loader, mcVersion, loaderVersion string) (string, error) {
-	if err := domain.ValidateLoader(loader); err != nil {
+	sw, err := domain.SoftwareFor(loader)
+	if err != nil {
 		return "", err
 	}
-	if !domain.Modded(loader) {
+	if !sw.PinsBuild {
 		if loaderVersion != "" {
-			return "", &domain.ValidationError{Field: "loader_version", Message: "must be empty for vanilla"}
+			return "", &domain.ValidationError{Field: "loader_version", Message: "must be empty for " + sw.Name}
 		}
 		return "", domain.ValidateMinecraftVersion(mcVersion)
 	}
 	if !domain.IsMinecraftRelease(mcVersion) {
-		return "", &domain.ValidationError{Field: "version", Message: `must be a release such as "1.21.1" for modded servers`}
+		return "", &domain.ValidationError{Field: "version", Message: `must be a release such as "1.21.1" for ` + sw.Name}
 	}
 	if loaderVersion != "" && !domain.ValidLoaderVersion(loaderVersion) {
 		return "", &domain.ValidationError{Field: "loader_version", Message: "is not a valid loader version"}

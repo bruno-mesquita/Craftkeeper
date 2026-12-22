@@ -28,12 +28,22 @@ export function statusBadge(s) {
 // How often a page re-reads a server that is still being created.
 export const CREATING_POLL_MS = 3000;
 
-export const LOADERS = { vanilla: 'Vanilla', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge' };
+// The server software the panel installs (mirrors internal/domain/software.go). A server can
+// change to software of the same family only. pinsBuild: it has builds of its own to choose.
+export const SOFTWARE = {
+  vanilla: { name: 'Vanilla', family: 'java', autoPause: true },
+  fabric: { name: 'Fabric', family: 'java', autoPause: true, pinsBuild: true, mods: true },
+  forge: { name: 'Forge', family: 'java', autoPause: true, pinsBuild: true, mods: true },
+  neoforge: { name: 'NeoForge', family: 'java', autoPause: true, pinsBuild: true, mods: true },
+  pumpkin: { name: 'Pumpkin', family: 'pumpkin', pinsBuild: true },
+};
+
+export const softwareName = (loader) => SOFTWARE[loader]?.name ?? loader;
 
 // gameVersion describes what a server runs, e.g. "Forge 1.20.1 · 47.3.0".
 export function gameVersion(s) {
   const version = s.version === 'LATEST' ? 'latest' : s.version;
-  return `${LOADERS[s.loader] ?? s.loader} ${version}${s.loader_version ? ` · ${s.loader_version}` : ''}`;
+  return `${softwareName(s.loader)} ${version}${s.loader_version ? ` · ${s.loader_version}` : ''}`;
 }
 
 export const ACTIVE = new Set(['running', 'starting', 'restarting']);

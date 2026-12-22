@@ -44,7 +44,7 @@ func newEnv(t *testing.T) *env {
 	if err := os.Mkdir(e.dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	e.srv = &fakeServers{env: e, status: domain.StatusStopped}
+	e.srv = &fakeServers{env: e, status: domain.StatusStopped, loader: domain.LoaderVanilla}
 	e.svc = NewService(e.srv, &fakeBackups{env: e}, filesystem.NewServerFiles(root, os.Getuid(), os.Getgid()), e.audit)
 	return e
 }
@@ -108,6 +108,7 @@ type fakeServers struct {
 	// afterBackup, when set, becomes the status once the backup is made.
 	afterBackup domain.ServerStatus
 	modpack     domain.ModpackRef
+	loader      string
 }
 
 func (f *fakeServers) Get(_ context.Context, id string) (servers.View, error) {
@@ -116,7 +117,7 @@ func (f *fakeServers) Get(_ context.Context, id string) (servers.View, error) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return servers.View{Server: domain.Server{ID: id, Name: "Survival", Modpack: f.modpack}, Status: f.status}, nil
+	return servers.View{Server: domain.Server{ID: id, Name: "Survival", Loader: f.loader, Modpack: f.modpack}, Status: f.status}, nil
 }
 
 func (f *fakeServers) ResolveVersion(_ context.Context, in servers.VersionInput) (string, error) {
@@ -376,4 +377,47 @@ func fieldOf(err error) string {
 		return ve.Field
 	}
 	return ""
+}
+
+// Pumpkin keeps the generated seed in its file, so a new random world needs the empty seed.
+func TestResetPumpkinWorld(t *testing.T) {
+	e := newEnv(t)
+	e.srv.loader = domain.LoaderPumpkin
+	e.write(t, "pumpkin.toml", "seed = \"42\"\ndefault_level_name = \"island\"\n")
+	e.write(t, "island/level.dat", "old")
+	seed := ""
+	if err := e.svc.ResetWorld(context.Background(), serverID, &seed, actor); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.read("pumpkin.toml"); got != "seed = \"\"\ndefault_level_name = \"island\"\n" {
+		t.Errorf("pumpkin.toml = %q", got)
+	}
+	if e.read("island/level.dat") != "<missing>" || e.read("server.properties") != "<missing>" {
+		t.Error("the world must go, and no server.properties appear")
+	}
+}
+
+// Refused before anything is touched: not even a backup is made.
+func TestChangeVersionToAnotherFamily(t *testing.T) {
+	e := newEnv(t)
+	_, err := e.svc.ChangeVersion(context.Background(), serverID, servers.VersionInput{Loader: domain.LoaderPumpkin, Version: "26.4"}, actor)
+	if !errors.Is(err, domain.ErrSoftwareIncompatible) || len(e.log) != 0 {
+		t.Fatalf("err = %v, log = %v", err, e.log)
+	}
+}
+
+// A configuration file the panel cannot edit stops the reset before anything is lost.
+func TestResetPumpkinWorldUnreadableConfig(t *testing.T) {
+	for _, config := range []string{"seed = \"\"\"42\"\"\"\n", "seed = '\n", "default_level_name = \"\"\"island\"\"\"\n"} {
+		e := newEnv(t)
+		e.srv.loader = domain.LoaderPumpkin
+		e.write(t, "pumpkin.toml", config)
+		e.write(t, "world/level.dat", "old")
+		seed := ""
+		err := e.svc.ResetWorld(context.Background(), serverID, &seed, actor)
+		var ve *domain.ValidationError
+		if !errors.As(err, &ve) || e.read("world/level.dat") != "old" || e.read("pumpkin.toml") != config || len(e.log) != 0 {
+			t.Errorf("%q: err = %v, world = %q, log = %v", config, err, e.read("world/level.dat"), e.log)
+		}
+	}
 }

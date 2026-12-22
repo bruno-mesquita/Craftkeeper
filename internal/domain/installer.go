@@ -6,19 +6,10 @@ import (
 	"strings"
 )
 
-// Loader identifiers: the server types the panel can install. They are persisted and
-// returned by the API.
-const (
-	LoaderVanilla  = "vanilla"
-	LoaderFabric   = "fabric"
-	LoaderForge    = "forge"
-	LoaderNeoForge = "neoforge"
-)
-
 // MinecraftLatest is the vanilla-only version that follows the newest release on every start.
 const MinecraftLatest = "LATEST"
 
-// Java runtimes. Each one maps to a game image pinned by the container runtime.
+// Java runtimes, see ImageFor. Each one maps to a game image pinned by the container runtime.
 const (
 	Java8  = "java8"
 	Java17 = "java17"
@@ -35,18 +26,6 @@ type LoaderVersions struct {
 // Loader versions end up in the game image's environment, which its scripts use in shell
 // commands and URLs, so only plain dotted numbers with an optional "-beta" are accepted.
 var loaderVersion = regexp.MustCompile(`^[0-9]{1,4}(\.[0-9]{1,6}){1,3}(-beta)?$`)
-
-// ValidateLoader accepts the server types the panel can install.
-func ValidateLoader(loader string) error {
-	switch loader {
-	case LoaderVanilla, LoaderFabric, LoaderForge, LoaderNeoForge:
-		return nil
-	}
-	return &ValidationError{Field: "loader", Message: `must be "vanilla", "fabric", "forge" or "neoforge"`}
-}
-
-// Modded reports whether loader installs a mod loader on top of the game.
-func Modded(loader string) bool { return loader != LoaderVanilla }
 
 // IsMinecraftRelease reports whether v names one release (not "LATEST").
 func IsMinecraftRelease(v string) bool {

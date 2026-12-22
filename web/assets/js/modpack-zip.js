@@ -1,6 +1,6 @@
 // Reads the Minecraft version and loader of a server pack from its variables.txt without
 // extracting the whole ZIP: only the central directory and that one entry are read.
-import { LOADERS } from './server-actions.js';
+import { SOFTWARE } from './server-actions.js';
 
 const MAX_VARIABLES = 1 << 20;
 const EOCD_SEARCH = 0x10000 + 22;
@@ -23,7 +23,7 @@ function parseVariables(text) {
   }
   const loader = (vars.MODLOADER ?? '').toLowerCase();
   const version = vars.MINECRAFT_VERSION ?? '';
-  if (!(loader in LOADERS) || loader === 'vanilla' || !/^\d+\.\d+(\.\d+)?$/.test(version)) return null;
+  if (!SOFTWARE[loader]?.mods || !/^\d+\.\d+(\.\d+)?$/.test(version)) return null;
   return { loader, version, loaderVersion: vars.MODLOADER_VERSION ?? '', heapMB: heapMB(vars.JAVA_ARGS ?? '') };
 }
 

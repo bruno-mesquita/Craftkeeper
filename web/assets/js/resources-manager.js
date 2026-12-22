@@ -6,7 +6,7 @@
 import { api } from './api.js';
 import { clearFormError, formValues, h, showFormError, toast } from './dom.js';
 import { dateTime } from './format.js';
-import { ACTIVE, STOPPED, limitFields } from './server-actions.js';
+import { ACTIVE, SOFTWARE, STOPPED, limitFields } from './server-actions.js';
 
 const DEFAULT_RESTART_TIME = '05:00';
 
@@ -103,9 +103,10 @@ export function mountResourcesManager(root, { id, onSaved }) {
   const [memory, cpu] = inputs;
   const note = h('p', { class: 'text-xs text-muted', role: 'status' });
   const saveBtn = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Save');
+  const limitsNote = h('p', { class: 'text-xs text-muted' });
   const form = h('form', { class: 'flex max-w-md flex-col gap-4', novalidate: true },
     h('div', { class: 'grid grid-cols-2 gap-4' }, ...fields),
-    h('p', { class: 'text-xs text-muted' }, 'The Java heap uses 75% of the memory limit. Changes apply on the next start.'),
+    limitsNote,
     note,
     h('p', { class: 'form-error', 'data-error': true, role: 'alert', hidden: true }),
     h('div', { class: 'flex justify-end' }, saveBtn));
@@ -204,6 +205,9 @@ export function mountResourcesManager(root, { id, onSaved }) {
       const dirty = changed();
       const pauseDirty = server && pauseBox.checked !== server.auto_pause;
       server = next;
+      const sw = SOFTWARE[server.loader];
+      pauseForm.hidden = !sw?.autoPause;
+      limitsNote.textContent = `${sw?.family === 'java' ? 'The Java heap uses 75% of the memory limit. ' : ''}Changes apply on the next start.`;
       if (!dirty) fill();
       if (!pauseDirty) pauseBox.checked = server.auto_pause;
       render();

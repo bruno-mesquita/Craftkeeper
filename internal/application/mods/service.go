@@ -404,6 +404,11 @@ func (s *Service) Icon(ctx context.Context, projectID string) ([]byte, string, e
 	return s.catalog.Icon(ctx, e.url)
 }
 
+func hasMods(loader string) bool {
+	sw, err := domain.SoftwareFor(loader)
+	return err == nil && sw.Mods
+}
+
 // server resolves a server whose mods the panel manages: built, with a mod loader, and not
 // running a modpack (whose scripts own the mods).
 func (s *Service) server(ctx context.Context, id string) (servers.View, error) {
@@ -414,7 +419,7 @@ func (s *Service) server(ctx context.Context, id string) (servers.View, error) {
 	switch {
 	case srv.Status == domain.StatusCreating || srv.Status == domain.StatusCreateFailed:
 		return servers.View{}, domain.ErrServerBusy
-	case !domain.Modded(srv.Loader):
+	case !hasMods(srv.Loader):
 		return servers.View{}, domain.ErrModsUnsupported
 	case srv.Modpack.Set():
 		return servers.View{}, domain.ErrModpackServer

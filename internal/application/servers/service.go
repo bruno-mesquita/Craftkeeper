@@ -118,7 +118,7 @@ func NewService(repo ServerRepository, runtime ContainerRuntime, dirs DataDirs, 
 }
 
 // Create validates the input, pins the loader build, assigns a port and records the server,
-// then returns it with status creating. Pulling the image for the game's Java version and
+// then returns it with status creating. Pulling the game image and
 // creating the directory and container happen in the background (provision); when start is
 // set, the server is started once its container exists.
 func (s *Service) Create(ctx context.Context, in CreateInput, actor Actor) (View, error) {
@@ -191,19 +191,19 @@ func (s *Service) provision(x domain.Server, start bool, actor Actor) {
 func (s *Service) build(ctx context.Context, x *domain.Server) error {
 	// Undo must finish even if the panel is shutting down.
 	cleanupCtx := context.WithoutCancel(ctx)
-	java := domain.JavaFor(x.Version)
-	if err := s.runtime.EnsureImage(ctx, java); err != nil {
+	image := domain.ImageFor(*x)
+	if err := s.runtime.EnsureImage(ctx, image); err != nil {
 		return err
 	}
 	env, err := s.containerEnv(ctx, *x)
 	if err != nil {
 		return err
 	}
-	dir, err := s.dirs.Create(x.ID)
+	dir, err := s.dirs.Create(x.ID, initialFiles(*x))
 	if err != nil {
 		return err
 	}
-	cid, err := s.runtime.Create(ctx, containerSpec(*x, java, env, dir))
+	cid, err := s.runtime.Create(ctx, containerSpec(*x, image, env, dir))
 	if err != nil {
 		_ = s.dirs.Remove(x.ID)
 		return err
@@ -220,9 +220,9 @@ func (s *Service) build(ctx context.Context, x *domain.Server) error {
 }
 
 // containerSpec is what the runtime creates for x.
-func containerSpec(x domain.Server, java string, env []string, dir string) domain.ContainerSpec {
+func containerSpec(x domain.Server, image string, env []string, dir string) domain.ContainerSpec {
 	return domain.ContainerSpec{
-		ServerID: x.ID, Game: x.Game, Java: java, Env: env, DataDir: dir,
+		ServerID: x.ID, Game: x.Game, Image: image, Env: env, DataDir: dir,
 		Port: x.Port, MemoryMB: x.MemoryMB, CPUMillicores: x.CPUMillicores, AutoPause: x.AutoPause,
 	}
 }
@@ -345,16 +345,19 @@ func validateModpack(m domain.ModpackRef, game VersionInput) error {
 	for _, err := range []error{
 		domain.ValidateModpackID(m.Source, "project_id", m.ProjectID),
 		domain.ValidateModpackID(m.Source, "version_id", m.VersionID),
-		domain.ValidateLoader(game.Loader),
 	} {
 		if err != nil {
 			return err
 		}
 	}
+	sw, err := domain.SoftwareFor(game.Loader)
+	if err != nil {
+		return err
+	}
 	if m.Source == domain.ModpackSourceCurseForge && !domain.ValidProjectSlug(m.Slug) {
 		return &domain.ValidationError{Field: "slug", Message: "is not a CurseForge slug"}
 	}
-	if !domain.Modded(game.Loader) || !domain.IsMinecraftRelease(game.Version) {
+	if !sw.Mods || !domain.IsMinecraftRelease(game.Version) {
 		return domain.ErrModpackUnsupported
 	}
 	return nil
@@ -385,7 +388,7 @@ func (s *Service) containerEnv(ctx context.Context, x domain.Server) ([]string, 
 			return nil, domain.ErrCurseForgeNotConfigured
 		}
 	}
-	return minecraftEnv(x, key), nil
+	return serverEnv(x, key), nil
 }
 
 // pickPort validates a requested port, or picks the first free one of the range.

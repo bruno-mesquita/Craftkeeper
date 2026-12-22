@@ -59,9 +59,11 @@ func NewService(srv Servers, b Backups, f Files, audit AuditRecorder) *Service {
 // ChangeVersion backs a stopped server up and makes it run another Minecraft version and/or
 // loader. Servers that run a modpack are refused: the pack's scripts choose the version.
 func (s *Service) ChangeVersion(ctx context.Context, id string, in servers.VersionInput, actor servers.Actor) (servers.View, error) {
-	if v, err := s.stopped(ctx, id); err != nil {
+	v, err := s.stopped(ctx, id)
+	if err != nil {
 		return servers.View{}, err
-	} else if v.Modpack.Set() {
+	}
+	if v.Modpack.Set() {
 		return servers.View{}, domain.ErrModpackServer
 	}
 	if _, err := s.files.Stat(id, domain.ModpackConfigFile); err == nil {
@@ -69,12 +71,14 @@ func (s *Service) ChangeVersion(ctx context.Context, id string, in servers.Versi
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		return servers.View{}, err
 	}
-	// A bad version must not cost a backup.
+	// A change that will be refused must not cost a backup.
+	if err := domain.CheckSoftwareChange(v.Loader, in.Loader); err != nil {
+		return servers.View{}, err
+	}
 	if _, err := s.servers.ResolveVersion(ctx, in); err != nil {
 		return servers.View{}, err
 	}
-	var v servers.View
-	err := s.backups.Protect(ctx, id, actor, func(ctx context.Context) error {
+	err = s.backups.Protect(ctx, id, actor, func(ctx context.Context) error {
 		var err error
 		v, err = s.servers.ChangeVersion(ctx, id, in, actor)
 		return err
@@ -102,7 +106,7 @@ func (s *Service) ChangeModpack(ctx context.Context, id string, ref domain.Modpa
 }
 
 // ResetWorld backs a stopped server up and deletes its world, which the game generates again
-// on the next start. A seed, when given, is stored as level-seed first ("" = random).
+// on the next start. A seed, when given, is stored in the configuration file ("" = random).
 func (s *Service) ResetWorld(ctx context.Context, id string, seed *string, actor servers.Actor) error {
 	if seed != nil {
 		*seed = strings.TrimSpace(*seed)
@@ -114,31 +118,45 @@ func (s *Service) ResetWorld(ctx context.Context, id string, seed *string, actor
 	if err != nil {
 		return err
 	}
-	props, err := s.properties(id)
+	sw, err := domain.SoftwareFor(srv.Loader)
 	if err != nil {
 		return err
 	}
-	world, err := domain.LevelName(props.Content)
+	config, err := s.config(id, sw)
 	if err != nil {
 		return err
+	}
+	world, err := sw.Config.World(config.Content)
+	if err != nil {
+		return err
+	}
+	if seed != nil { // a seed that cannot be stored must not cost a backup
+		if _, err := sw.Config.SetText(config.Content, domain.SettingSeed, *seed); err != nil {
+			return err
+		}
 	}
 	err = s.backups.Protect(ctx, id, actor, func(ctx context.Context) error {
 		if _, err := s.stopped(ctx, id); err != nil {
 			return err
 		}
+		if seed != nil { // before the world goes, as it can fail
+			// Re-read: the backup took a while and the file may have changed meanwhile.
+			config, err := s.config(id, sw)
+			if err != nil {
+				return err
+			}
+			content, err := sw.Config.SetText(config.Content, domain.SettingSeed, *seed)
+			if err != nil {
+				return err
+			}
+			if _, err := s.files.WriteText(id, sw.Config.Path, content, config.Version); err != nil {
+				return err
+			}
+		}
 		if err := s.files.Remove(id, world); err != nil && !errors.Is(err, domain.ErrNotFound) {
 			return err
 		}
-		if seed == nil {
-			return nil
-		}
-		// Re-read: the backup took a while and the file may have changed meanwhile.
-		props, err := s.properties(id)
-		if err != nil {
-			return err
-		}
-		_, err = s.files.WriteText(id, domain.PropertiesFile, domain.SetProperty(props.Content, "level-seed", *seed), props.Version)
-		return err
+		return nil
 	})
 	s.record(ctx, actor, domain.AuditWorldReset, srv, world, err)
 	return err
@@ -161,11 +179,15 @@ func (s *Service) ImportWorld(ctx context.Context, id, archive string, actor ser
 	if err != nil {
 		return err
 	}
-	props, err := s.properties(id)
+	sw, err := domain.SoftwareFor(srv.Loader)
 	if err != nil {
 		return err
 	}
-	world, err := domain.LevelName(props.Content)
+	config, err := s.config(id, sw)
+	if err != nil {
+		return err
+	}
+	world, err := sw.Config.World(config.Content)
 	if err != nil {
 		return err
 	}
@@ -267,9 +289,9 @@ func (s *Service) stopped(ctx context.Context, id string) (servers.View, error) 
 	return v, domain.ErrServerBusy
 }
 
-// properties reads server.properties; a server that never started has none yet.
-func (s *Service) properties(id string) (domain.FileText, error) {
-	ft, err := s.files.ReadText(id, domain.PropertiesFile)
+// config reads the software's configuration file; a server that never started may have none yet.
+func (s *Service) config(id string, sw domain.Software) (domain.FileText, error) {
+	ft, err := s.files.ReadText(id, sw.Config.Path)
 	if errors.Is(err, domain.ErrNotFound) {
 		return domain.FileText{}, nil
 	}

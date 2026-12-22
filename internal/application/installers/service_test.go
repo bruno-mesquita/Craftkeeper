@@ -134,3 +134,31 @@ func TestResolveSourceDown(t *testing.T) {
 		t.Fatalf("after recovery: %q, %v", got, err)
 	}
 }
+
+func TestPumpkinNeedsNoNetwork(t *testing.T) {
+	s, src := newService()
+	src.fail = true
+	ctx := context.Background()
+	if got, err := s.MinecraftVersions(ctx, domain.LoaderPumpkin); err != nil || !reflect.DeepEqual(got, []string{"26.4"}) {
+		t.Fatalf("versions = %v, %v", got, err)
+	}
+	if got, err := s.Resolve(ctx, domain.LoaderPumpkin, "26.4", ""); err != nil || got != "0.3.0" {
+		t.Fatalf("Resolve = %q, %v", got, err)
+	}
+	for _, c := range [][2]string{{"26.3", ""}, {"LATEST", ""}, {"26.4", "0.2.1"}} {
+		var ve *domain.ValidationError
+		if _, err := s.Resolve(ctx, domain.LoaderPumpkin, c[0], c[1]); !errors.As(err, &ve) {
+			t.Errorf("%v: err = %v", c, err)
+		}
+	}
+}
+
+// Every software that pins a build has a list to choose it from.
+func TestEverySoftwareIsInstallable(t *testing.T) {
+	s, _ := newService()
+	for _, sw := range domain.AllSoftware() {
+		if v, err := s.MinecraftVersions(context.Background(), sw.Loader); err != nil || len(v) == 0 {
+			t.Errorf("%s: %v, %v", sw.Loader, v, err)
+		}
+	}
+}

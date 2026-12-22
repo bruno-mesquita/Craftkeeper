@@ -18,7 +18,7 @@ type Server struct {
 	Name          string
 	Description   string
 	Game          string
-	Loader        string // see Loader* in installer.go
+	Loader        string // see Loader* in software.go
 	Version       string // "LATEST" (vanilla only) or a release such as "1.21.4"
 	LoaderVersion string // exact loader version; empty for vanilla and catalog modpacks
 	MemoryMB      int
@@ -171,9 +171,9 @@ func ValidateServerCPU(millicores, hostCPUs int) error {
 type ContainerSpec struct {
 	ServerID      string
 	Game          string
-	Java          string   // one of Java* (installer.go): selects the game image
+	Image         string   // names the game image, see ImageFor
 	Env           []string // KEY=value
-	DataDir       string   // absolute host directory mounted as the server's /data
+	DataDir       string   // absolute host directory mounted as the server's directory
 	Port          int      // host TCP port published for the game
 	MemoryMB      int
 	CPUMillicores int

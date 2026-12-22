@@ -75,7 +75,7 @@ func (s *Service) Online(ctx context.Context, id string) (domain.OnlinePlayers, 
 		return domain.OnlinePlayers{}, domain.ErrServerNotRunning
 	}
 	if srv.Paused {
-		return s.pausedPlayers(id), nil
+		return s.pausedPlayers(srv), nil
 	}
 	o, err := s.pinger.Status(ctx, srv.Port)
 	if err != nil {
@@ -85,13 +85,17 @@ func (s *Service) Online(ctx context.Context, id string) (domain.OnlinePlayers, 
 }
 
 // pausedPlayers answers for a game that auto-pause froze, without pinging it (the connection
-// would wake it): nobody is playing, and the maximum comes from server.properties (0 when
-// it cannot be read).
-func (s *Service) pausedPlayers(id string) domain.OnlinePlayers {
+// would wake it): nobody is playing, and the maximum comes from the configuration file (0
+// when it cannot be read).
+func (s *Service) pausedPlayers(srv servers.View) domain.OnlinePlayers {
 	o := domain.OnlinePlayers{Players: []domain.Player{}}
-	if props, err := s.read(id, domain.PropertiesFile); err == nil {
-		if v, ok := domain.PropertyValue(props.Content, "max-players"); ok {
-			o.Max, _ = strconv.Atoi(strings.TrimSpace(v))
+	sw, err := domain.SoftwareFor(srv.Loader)
+	if err != nil {
+		return o
+	}
+	if config, err := s.read(srv.ID, sw.Config.Path); err == nil {
+		if v, ok := sw.Config.Get(config.Content, domain.SettingMaxPlayers); ok {
+			o.Max, _ = strconv.Atoi(v)
 		}
 	}
 	return o
@@ -107,26 +111,31 @@ type Lists struct {
 }
 
 func (s *Service) List(ctx context.Context, id string) (Lists, error) {
-	if _, err := s.servers.Get(ctx, id); err != nil {
+	srv, err := s.servers.Get(ctx, id)
+	if err != nil {
+		return Lists{}, err
+	}
+	sw, err := domain.SoftwareFor(srv.Loader)
+	if err != nil {
 		return Lists{}, err
 	}
 	var l Lists
-	props, err := s.read(id, domain.PropertiesFile)
+	config, err := s.read(id, sw.Config.Path)
 	if err != nil {
 		return l, err
 	}
-	v, _ := domain.PropertyValue(props.Content, "white-list")
-	l.WhitelistEnabled = strings.TrimSpace(v) == "true"
-	if l.Whitelist, err = readList[domain.Player](s, id, domain.WhitelistFile); err != nil {
+	v, _ := sw.Config.Get(config.Content, domain.SettingWhitelist)
+	l.WhitelistEnabled = v == "true"
+	if l.Whitelist, err = readList[domain.Player](s, id, sw.PlayerFile(domain.WhitelistFile)); err != nil {
 		return l, err
 	}
-	if l.Ops, err = readList[domain.Operator](s, id, domain.OpsFile); err != nil {
+	if l.Ops, err = readList[domain.Operator](s, id, sw.PlayerFile(domain.OpsFile)); err != nil {
 		return l, err
 	}
-	if l.BannedPlayers, err = readList[domain.PlayerBan](s, id, domain.BannedPlayersFile); err != nil {
+	if l.BannedPlayers, err = readList[domain.PlayerBan](s, id, sw.PlayerFile(domain.BannedPlayersFile)); err != nil {
 		return l, err
 	}
-	l.BannedIPs, err = readList[domain.IPBan](s, id, domain.BannedIPsFile)
+	l.BannedIPs, err = readList[domain.IPBan](s, id, sw.PlayerFile(domain.BannedIPsFile))
 	return l, err
 }
 
@@ -135,10 +144,13 @@ func (s *Service) SetWhitelistEnabled(ctx context.Context, id string, enabled bo
 	if enabled {
 		state = "on"
 	}
-	return s.mutate(ctx, id, actor, domain.AuditWhitelistToggle, state, "whitelist "+state, func() error {
-		return s.edit(id, domain.PropertiesFile, func(c string) (string, error) {
-			c = domain.SetProperty(c, "white-list", boolText(enabled))
-			return domain.SetProperty(c, "enforce-whitelist", boolText(enabled)), nil
+	return s.mutate(ctx, id, actor, domain.AuditWhitelistToggle, state, "whitelist "+state, func(sw domain.Software) error {
+		return s.edit(id, sw.Config.Path, func(c string) (string, error) {
+			c, err := sw.Config.SetBool(c, domain.SettingWhitelist, enabled)
+			if err != nil {
+				return "", err
+			}
+			return sw.Config.SetBool(c, domain.SettingEnforceWhitelist, enabled)
 		})
 	})
 }
@@ -147,12 +159,12 @@ func (s *Service) AddWhitelist(ctx context.Context, id, name string, actor serve
 	if err := domain.ValidatePlayerName(name); err != nil {
 		return err
 	}
-	return s.mutate(ctx, id, actor, domain.AuditWhitelistAdd, name, "whitelist add "+name, func() error {
-		player, err := s.resolve(ctx, id, name)
+	return s.mutate(ctx, id, actor, domain.AuditWhitelistAdd, name, "whitelist add "+name, func(sw domain.Software) error {
+		player, err := s.resolve(ctx, id, sw, name)
 		if err != nil {
 			return err
 		}
-		return editList(s, id, domain.WhitelistFile, func(l []domain.Player) []domain.Player {
+		return editList(s, id, sw.PlayerFile(domain.WhitelistFile), func(l []domain.Player) []domain.Player {
 			l = without(l, func(p domain.Player) bool { return strings.EqualFold(p.Name, name) || p.UUID == player.UUID })
 			return append(l, player)
 		})
@@ -163,8 +175,8 @@ func (s *Service) RemoveWhitelist(ctx context.Context, id, name string, actor se
 	if err := domain.ValidatePlayerName(name); err != nil {
 		return err
 	}
-	return s.mutate(ctx, id, actor, domain.AuditWhitelistRemove, name, "whitelist remove "+name, func() error {
-		return editList(s, id, domain.WhitelistFile, func(l []domain.Player) []domain.Player {
+	return s.mutate(ctx, id, actor, domain.AuditWhitelistRemove, name, "whitelist remove "+name, func(sw domain.Software) error {
+		return editList(s, id, sw.PlayerFile(domain.WhitelistFile), func(l []domain.Player) []domain.Player {
 			return without(l, func(p domain.Player) bool { return strings.EqualFold(p.Name, name) })
 		})
 	})
@@ -175,17 +187,17 @@ func (s *Service) AddOp(ctx context.Context, id, name string, actor servers.Acto
 	if err := domain.ValidatePlayerName(name); err != nil {
 		return err
 	}
-	return s.mutate(ctx, id, actor, domain.AuditPlayerOp, name, "op "+name, func() error {
-		player, err := s.resolve(ctx, id, name)
+	return s.mutate(ctx, id, actor, domain.AuditPlayerOp, name, "op "+name, func(sw domain.Software) error {
+		player, err := s.resolve(ctx, id, sw, name)
 		if err != nil {
 			return err
 		}
-		props, err := s.read(id, domain.PropertiesFile)
+		config, err := s.read(id, sw.Config.Path)
 		if err != nil {
 			return err
 		}
-		op := domain.Operator{UUID: player.UUID, Name: player.Name, Level: domain.OpLevel(props.Content)}
-		return editList(s, id, domain.OpsFile, func(l []domain.Operator) []domain.Operator {
+		op := domain.Operator{UUID: player.UUID, Name: player.Name, Level: sw.Config.OpLevel(config.Content)}
+		return editList(s, id, sw.PlayerFile(domain.OpsFile), func(l []domain.Operator) []domain.Operator {
 			l = without(l, func(o domain.Operator) bool { return strings.EqualFold(o.Name, name) || o.UUID == op.UUID })
 			return append(l, op)
 		})
@@ -196,8 +208,8 @@ func (s *Service) RemoveOp(ctx context.Context, id, name string, actor servers.A
 	if err := domain.ValidatePlayerName(name); err != nil {
 		return err
 	}
-	return s.mutate(ctx, id, actor, domain.AuditPlayerDeop, name, "deop "+name, func() error {
-		return editList(s, id, domain.OpsFile, func(l []domain.Operator) []domain.Operator {
+	return s.mutate(ctx, id, actor, domain.AuditPlayerDeop, name, "deop "+name, func(sw domain.Software) error {
+		return editList(s, id, sw.PlayerFile(domain.OpsFile), func(l []domain.Operator) []domain.Operator {
 			return without(l, func(o domain.Operator) bool { return strings.EqualFold(o.Name, name) })
 		})
 	})
@@ -210,14 +222,14 @@ func (s *Service) Ban(ctx context.Context, id, name, reason string, actor server
 	if err := domain.ValidateBanReason(reason); err != nil {
 		return err
 	}
-	return s.mutate(ctx, id, actor, domain.AuditPlayerBan, name, strings.TrimSpace("ban "+name+" "+reason), func() error {
-		player, err := s.resolve(ctx, id, name)
+	return s.mutate(ctx, id, actor, domain.AuditPlayerBan, name, strings.TrimSpace("ban "+name+" "+reason), func(sw domain.Software) error {
+		player, err := s.resolve(ctx, id, sw, name)
 		if err != nil {
 			return err
 		}
-		return editList(s, id, domain.BannedPlayersFile, func(l []domain.PlayerBan) []domain.PlayerBan {
+		return editList(s, id, sw.PlayerFile(domain.BannedPlayersFile), func(l []domain.PlayerBan) []domain.PlayerBan {
 			l = without(l, func(b domain.PlayerBan) bool { return strings.EqualFold(b.Name, name) || b.UUID == player.UUID })
-			return append(l, domain.PlayerBan{UUID: player.UUID, Name: player.Name, Created: domain.BanTimestamp(s.now()),
+			return append(l, domain.PlayerBan{UUID: player.UUID, Name: player.Name, Created: sw.BanTimestamp(s.now()),
 				Source: "Craftkeeper", Expires: "forever", Reason: banReason(reason)})
 		})
 	})
@@ -227,8 +239,8 @@ func (s *Service) Pardon(ctx context.Context, id, name string, actor servers.Act
 	if err := domain.ValidatePlayerName(name); err != nil {
 		return err
 	}
-	return s.mutate(ctx, id, actor, domain.AuditPlayerPardon, name, "pardon "+name, func() error {
-		return editList(s, id, domain.BannedPlayersFile, func(l []domain.PlayerBan) []domain.PlayerBan {
+	return s.mutate(ctx, id, actor, domain.AuditPlayerPardon, name, "pardon "+name, func(sw domain.Software) error {
+		return editList(s, id, sw.PlayerFile(domain.BannedPlayersFile), func(l []domain.PlayerBan) []domain.PlayerBan {
 			return without(l, func(b domain.PlayerBan) bool { return strings.EqualFold(b.Name, name) })
 		})
 	})
@@ -242,10 +254,10 @@ func (s *Service) BanIP(ctx context.Context, id, ip, reason string, actor server
 	if err := domain.ValidateBanReason(reason); err != nil {
 		return err
 	}
-	return s.mutate(ctx, id, actor, domain.AuditIPBan, ip, strings.TrimSpace("ban-ip "+ip+" "+reason), func() error {
-		return editList(s, id, domain.BannedIPsFile, func(l []domain.IPBan) []domain.IPBan {
+	return s.mutate(ctx, id, actor, domain.AuditIPBan, ip, strings.TrimSpace("ban-ip "+ip+" "+reason), func(sw domain.Software) error {
+		return editList(s, id, sw.PlayerFile(domain.BannedIPsFile), func(l []domain.IPBan) []domain.IPBan {
 			l = without(l, func(b domain.IPBan) bool { return b.IP == ip })
-			return append(l, domain.IPBan{IP: ip, Created: domain.BanTimestamp(s.now()),
+			return append(l, domain.IPBan{IP: ip, Created: sw.BanTimestamp(s.now()),
 				Source: "Craftkeeper", Expires: "forever", Reason: banReason(reason)})
 		})
 	})
@@ -256,8 +268,8 @@ func (s *Service) PardonIP(ctx context.Context, id, ip string, actor servers.Act
 	if err != nil {
 		return err
 	}
-	return s.mutate(ctx, id, actor, domain.AuditIPPardon, ip, "pardon-ip "+ip, func() error {
-		return editList(s, id, domain.BannedIPsFile, func(l []domain.IPBan) []domain.IPBan {
+	return s.mutate(ctx, id, actor, domain.AuditIPPardon, ip, "pardon-ip "+ip, func(sw domain.Software) error {
+		return editList(s, id, sw.PlayerFile(domain.BannedIPsFile), func(l []domain.IPBan) []domain.IPBan {
 			return without(l, func(b domain.IPBan) bool { return b.IP == ip })
 		})
 	})
@@ -265,16 +277,26 @@ func (s *Service) PardonIP(ctx context.Context, id, ip string, actor servers.Act
 
 // mutate applies one change: through the console while the game runs, through the files
 // while it is stopped. The audit entry names the player or IP; failures are recorded too.
-func (s *Service) mutate(ctx context.Context, id string, actor servers.Actor, action, target, command string, viaFiles func() error) error {
+func (s *Service) mutate(ctx context.Context, id string, actor servers.Actor, action, target, command string, viaFiles func(sw domain.Software) error) error {
 	srv, err := s.servers.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	sw, err := domain.SoftwareFor(srv.Loader)
 	if err != nil {
 		return err
 	}
 	switch srv.Status {
 	case domain.StatusRunning, domain.StatusStarting:
-		err = s.console.Send(ctx, id, command)
+		// The file goes first: it can be refused, and a command cannot be taken back.
+		if action == domain.AuditWhitelistToggle && sw.WhitelistNotSaved {
+			err = viaFiles(sw)
+		}
+		if err == nil {
+			err = s.console.Send(ctx, id, command)
+		}
 	case domain.StatusStopped, domain.StatusCrashed, domain.StatusMissing:
-		err = viaFiles()
+		err = viaFiles(sw)
 	case domain.StatusUnknown:
 		return domain.ErrDockerUnavailable
 	default:
@@ -292,12 +314,12 @@ func (s *Service) mutate(ctx context.Context, id string, actor servers.Actor, ac
 
 // resolve is the entry to store for a player while the server is stopped: the computed
 // UUID on an offline-mode server, otherwise the Mojang account (UUID and name spelling).
-func (s *Service) resolve(ctx context.Context, id, name string) (domain.Player, error) {
-	props, err := s.read(id, domain.PropertiesFile)
+func (s *Service) resolve(ctx context.Context, id string, sw domain.Software, name string) (domain.Player, error) {
+	config, err := s.read(id, sw.Config.Path)
 	if err != nil {
 		return domain.Player{}, err
 	}
-	if v, ok := domain.PropertyValue(props.Content, "online-mode"); ok && strings.TrimSpace(v) == "false" {
+	if v, _ := sw.Config.Get(config.Content, domain.SettingOnlineMode); v == "false" {
 		return domain.Player{UUID: domain.OfflineUUID(name), Name: name}, nil
 	}
 	p, err := s.accounts.Lookup(ctx, name)
@@ -375,11 +397,4 @@ func banReason(r string) string {
 		return "Banned by an operator."
 	}
 	return r
-}
-
-func boolText(b bool) string {
-	if b {
-		return "true"
-	}
-	return "false"
 }

@@ -25,7 +25,7 @@ func (s *Service) ResolveVersion(ctx context.Context, in VersionInput) (string, 
 // version lives in the container's environment, so the container is replaced by a new one with
 // the same port, limits and directory. The old container is only renamed until the new one is
 // recorded, and every failure puts it back. Downgrades and loader changes are allowed: the
-// caller backs the server up first.
+// caller backs the server up first. Software of another family is refused.
 func (s *Service) ChangeVersion(ctx context.Context, id string, in VersionInput, actor Actor) (View, error) {
 	old, err := s.repo.ByID(ctx, id)
 	if err != nil {
@@ -51,6 +51,9 @@ func (s *Service) ChangeVersion(ctx context.Context, id string, in VersionInput,
 
 func (s *Service) changeVersion(ctx context.Context, old domain.Server, in VersionInput) (domain.Server, error) {
 	if err := s.requireStopped(ctx, old); err != nil {
+		return domain.Server{}, err
+	}
+	if err := domain.CheckSoftwareChange(old.Loader, in.Loader); err != nil {
 		return domain.Server{}, err
 	}
 	loaderVersion, err := s.installers.Resolve(ctx, in.Loader, in.Version, in.LoaderVersion)
@@ -110,6 +113,11 @@ func (s *Service) SetAutoPause(ctx context.Context, id string, enabled bool, act
 	if old.AutoPause == enabled {
 		return s.view(ctx, old)
 	}
+	if sw, err := domain.SoftwareFor(old.Loader); err != nil {
+		return View{}, err
+	} else if enabled && !sw.AutoPause {
+		return View{}, domain.ErrAutoPauseUnsupported
+	}
 	if err := s.beginReplace(old.ID); err != nil {
 		return View{}, err
 	}
@@ -165,12 +173,12 @@ func (s *Service) replaceContainer(ctx context.Context, old, x domain.Server) (d
 // swapContainer replaces old's stopped container with a new one for x (same server, possibly
 // another version) and records it. Any failure puts old back.
 func (s *Service) swapContainer(ctx context.Context, old, x domain.Server) (domain.Server, error) {
-	java := domain.JavaFor(x.Version)
+	image := domain.ImageFor(x)
 	env, err := s.containerEnv(ctx, x)
 	if err != nil {
 		return domain.Server{}, err
 	}
-	if err := s.runtime.EnsureImage(ctx, java); err != nil {
+	if err := s.runtime.EnsureImage(ctx, image); err != nil {
 		return domain.Server{}, err
 	}
 	dir, err := s.dirs.Path(x.ID)
@@ -184,7 +192,7 @@ func (s *Service) swapContainer(ctx context.Context, old, x domain.Server) (doma
 		return domain.Server{}, err
 	}
 	putBack := func() { _ = s.runtime.RenameReplaced(undo, old.ContainerID, old.ID, false) }
-	cid, err := s.runtime.Create(ctx, containerSpec(x, java, env, dir))
+	cid, err := s.runtime.Create(ctx, containerSpec(x, image, env, dir))
 	if err != nil {
 		putBack()
 		return domain.Server{}, err

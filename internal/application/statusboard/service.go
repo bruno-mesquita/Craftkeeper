@@ -143,21 +143,14 @@ func state(v integration.Server) domain.BoardState {
 	}
 }
 
-var loaderNames = map[string]string{
-	domain.LoaderVanilla:  "Vanilla",
-	domain.LoaderFabric:   "Fabric",
-	domain.LoaderForge:    "Forge",
-	domain.LoaderNeoForge: "NeoForge",
-}
-
 // gameLabel tells players what to install: the modpack, or the loader and Minecraft version.
 func gameLabel(sv domain.Server) string {
 	if sv.Modpack.Set() {
 		return strings.TrimSpace(sv.Modpack.Name + " " + sv.Modpack.VersionName)
 	}
-	loader := loaderNames[sv.Loader]
-	if loader == "" {
-		loader = sv.Loader
+	loader := sv.Loader
+	if sw, err := domain.SoftwareFor(sv.Loader); err == nil {
+		loader = sw.Name
 	}
 	if sv.Version == domain.MinecraftLatest {
 		return loader + " (latest)"

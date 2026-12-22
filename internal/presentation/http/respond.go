@@ -96,6 +96,11 @@ func writeDomainError(w http.ResponseWriter, log *slog.Logger, err error) {
 		writeError(w, http.StatusConflict, "server_busy", "the server is being created, started or restarted; try again shortly")
 	case errors.Is(err, domain.ErrModpackServer):
 		writeError(w, http.StatusConflict, "modpack_server", "the server runs a modpack, which chooses the game version and its mods")
+	case errors.Is(err, domain.ErrSoftwareIncompatible):
+		writeError(w, http.StatusConflict, "software_incompatible",
+			"these server types keep their settings and world differently; create a new server and import the world")
+	case errors.Is(err, domain.ErrAutoPauseUnsupported):
+		writeError(w, http.StatusConflict, "auto_pause_unsupported", "this server type cannot pause while empty")
 	case errors.Is(err, domain.ErrModsUnsupported):
 		writeError(w, http.StatusConflict, "mods_unsupported", "the server has no mod loader")
 	case errors.Is(err, domain.ErrModIncompatible):

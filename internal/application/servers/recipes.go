@@ -6,6 +6,61 @@ import (
 	"github.com/bruno-mesquita/Craftkeeper/internal/domain"
 )
 
+// serverEnv is the environment of x's container.
+func serverEnv(x domain.Server, cfKey string) []string {
+	if x.Loader == domain.LoaderPumpkin {
+		return []string{} // Pumpkin is configured by its file alone
+	}
+	return minecraftEnv(x, cfKey)
+}
+
+// initialFiles are the text files a new server directory starts with, by relative path.
+func initialFiles(x domain.Server) map[string]string {
+	if x.Loader == domain.LoaderPumpkin {
+		return map[string]string{
+			"pumpkin.toml": pumpkinConfig,
+			// Makes the directory of the player lists exist before the first start.
+			"data/" + domain.WhitelistFile: "[]\n",
+		}
+	}
+	return map[string]string{domain.ModpackSupportedFile: ""}
+}
+
+// pumpkinConfig is where a Pumpkin server departs from Pumpkin's defaults; the game adds every
+// other setting on its first start. Bedrock is off because only the Java port is published.
+// Telemetry is opt-in here. Worlds are stored like the official server does (Anvil, zlib), so
+// they can be imported and downloaded without conversion.
+const pumpkinConfig = `favicon_path = "server-icon.png"
+
+[logging]
+color = false
+
+[commands]
+use_tty = false
+
+[networking.java]
+max_players = 20
+
+[networking.bedrock]
+enabled = false
+
+[networking.bedrock.authentication]
+enabled = false
+
+[networking.bedrock.nethernet]
+enabled = false
+
+[world.chunk]
+type = "anvil"
+
+[world.chunk.compression]
+algorithm = "ZLib"
+level = 6
+
+[telemetry]
+enabled = false
+`
+
 // loaderVersionEnv names the variable that pins each loader's build in the game image.
 var loaderVersionEnv = map[string]string{
 	domain.LoaderFabric:   "FABRIC_LOADER_VERSION",

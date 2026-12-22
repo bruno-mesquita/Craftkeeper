@@ -13,7 +13,7 @@ import { SOURCES, packIcon, pickModpack } from '../modpack-browser.js';
 import { mountModpackManager } from '../modpack-manager.js';
 import { versionFields } from '../version-fields.js';
 import { detectModpack } from '../modpack-zip.js';
-import { ACTIONS, ACTIVE, CREATING_POLL_MS, LOADERS, confirmAction, lifecycleActions, limitFields, runAction, statusBadge } from '../server-actions.js';
+import { ACTIONS, ACTIVE, CREATING_POLL_MS, SOFTWARE, confirmAction, lifecycleActions, limitFields, runAction, softwareName, statusBadge } from '../server-actions.js';
 
 const REFRESH_MS = 3000;
 const EULA_URL = 'https://aka.ms/MinecraftEULA';
@@ -199,6 +199,8 @@ export function mount(root) {
     const cancel = h('button', { class: 'btn btn-ghost', type: 'button' }, 'Cancel');
     const limits = limitFields();
     const memory = limits[0].querySelector('input');
+    const defaultMemory = memory.value;
+    let suggested = defaultMemory;
     const packInput = h('input', { class: 'input', name: 'modpack', type: 'file', accept: '.zip,application/zip' });
     const packField = field('Modpack server pack ZIP (optional)', packInput);
     const packStatus = h('p', { class: 'text-xs text-muted', role: 'status', hidden: true });
@@ -208,16 +210,22 @@ export function mount(root) {
     const catalogChoice = h('div', { class: 'flex min-w-0 items-center gap-3 rounded-md border border-border p-3', hidden: true });
     const moddedHint = h('p', { class: 'text-xs text-muted', hidden: true },
       'Mod loaders need more memory (4 GB or more for most modpacks). Forge and NeoForge install on the first start, which takes a few minutes. Add mods to the mods folder in the Files tab.');
+    const pumpkinHint = h('p', { class: 'text-xs text-muted', hidden: true },
+      'Pumpkin is a server written in Rust, still in early development: expect missing features and keep backups. It has its own plugins (plugins folder in the Files tab) and does not run mods. 1 GB of memory is plenty to start.');
     const versions = versionFields({
       onBusy: (busy) => { if (!detected && !catalog) button.disabled = busy; },
       onLoader: (kind) => {
-        const modded = kind !== 'vanilla';
+        const modded = Boolean(SOFTWARE[kind].mods);
         moddedHint.hidden = !modded;
-        if (modded && Number(memory.value) < 4096) memory.value = '4096';
+        pumpkinHint.hidden = kind !== 'pumpkin';
+        // Follow the suggestion for the type until the user types another amount.
+        const next = modded ? '4096' : kind === 'pumpkin' ? '1024' : defaultMemory;
+        if (memory.value === suggested || (modded && Number(memory.value) < 4096)) memory.value = next;
+        suggested = next;
       },
     });
     // Type and version fields: replaced by what the pack's variables.txt declares.
-    const manual = h('div', { class: 'flex flex-col gap-4' }, versions.root, moddedHint);
+    const manual = h('div', { class: 'flex flex-col gap-4' }, versions.root, moddedHint, pumpkinHint);
     const form = h('form', { class: 'flex flex-col gap-4', novalidate: true },
       field('Name', h('input', { class: 'input', name: 'name', required: true, maxlength: '48', autocomplete: 'off' })),
       field('Description', h('input', { class: 'input', name: 'description', maxlength: '500', autocomplete: 'off' })),
@@ -234,7 +242,7 @@ export function mount(root) {
         h('span', null, 'I accept the ',
           h('a', { href: EULA_URL, target: '_blank', rel: 'noopener noreferrer', class: 'text-primary underline' }, 'Minecraft EULA'),
           '.')),
-      h('p', { class: 'text-xs text-muted' }, 'The first server of each Java version downloads its game image, which can take a few minutes.'),
+      h('p', { class: 'text-xs text-muted' }, 'The first server of each kind downloads its game image, which can take a few minutes.'),
       h('p', { class: 'form-error', 'data-error': true, role: 'alert', hidden: true }),
       h('div', { class: 'flex justify-end gap-2' }, cancel, button));
 
@@ -252,7 +260,7 @@ export function mount(root) {
       catalogChoice.replaceChildren(packIcon(source, project),
         h('div', { class: 'min-w-0 flex-1' },
           h('p', { class: 'truncate font-medium' }, project.title),
-          h('p', { class: 'truncate text-xs text-muted' }, `${SOURCES[source]} · ${version.name} · ${LOADERS[version.loader]} ${version.game_version}`)),
+          h('p', { class: 'truncate text-xs text-muted' }, `${SOURCES[source]} · ${version.name} · ${softwareName(version.loader)} ${version.game_version}`)),
         change, remove);
       if (Number(memory.value) < 6144) memory.value = '6144';
     };
@@ -274,7 +282,7 @@ export function mount(root) {
       manual.hidden = Boolean(detected);
       packStatus.hidden = !pack;
       if (detected) {
-        packStatus.textContent = `Detected from the pack: ${LOADERS[detected.loader]} ${detected.version}${detected.loaderVersion ? ` · ${detected.loaderVersion}` : ''}${detected.heapMB ? `, heap ${detected.heapMB} MB` : ''}.`;
+        packStatus.textContent = `Detected from the pack: ${softwareName(detected.loader)} ${detected.version}${detected.loaderVersion ? ` · ${detected.loaderVersion}` : ''}${detected.heapMB ? `, heap ${detected.heapMB} MB` : ''}.`;
         // The container limit needs headroom over the JVM heap (metaspace, threads, native memory).
         memory.value = String(Math.min(16384, detected.heapMB ? detected.heapMB + 1024 : Math.max(4096, Number(memory.value))));
         button.disabled = false;
@@ -332,7 +340,7 @@ export function mount(root) {
       const done = h('button', { class: 'btn btn-ghost', type: 'button' }, 'Close');
       done.addEventListener('click', close);
       const waiting = h('p', { class: 'text-sm text-muted', role: 'status' },
-        `Creating ${created.name}… The first server of each Java version downloads its game image, which can take a few minutes. Keep this dialog open: the modpack import continues here when the server is ready.`);
+        `Creating ${created.name}… The first server of each kind downloads its game image, which can take a few minutes. Keep this dialog open: the modpack import continues here when the server is ready.`);
       root.append(waiting);
       form.replaceChildren(root, h('div', { class: 'flex justify-end' }, done));
       const poll = async () => {

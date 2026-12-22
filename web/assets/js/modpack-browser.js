@@ -5,14 +5,14 @@
 import { api, ApiError } from './api.js';
 import { confirmDialog, openDialog } from './dialog.js';
 import { field, h, toast } from './dom.js';
-import { LOADERS, STOPPED } from './server-actions.js';
+import { STOPPED, softwareName } from './server-actions.js';
 
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact' });
 
 export const SOURCES = { modrinth: 'Modrinth', curseforge: 'CurseForge' };
 
 const versionLabel = (v) =>
-  `${v.name}${v.type === 'release' ? '' : ` (${v.type})`} · ${LOADERS[v.loader] ?? v.loader} ${v.game_version} · ${new Date(v.published_at).toLocaleDateString()}`;
+  `${v.name}${v.type === 'release' ? '' : ` (${v.type})`} · ${softwareName(v.loader)} ${v.game_version} · ${new Date(v.published_at).toLocaleDateString()}`;
 
 // packIcon is a project's icon (40 or 48 px), or its initial when it has none or the icon fails
 // to load.
@@ -182,7 +182,7 @@ export function mountModpackCard(root, { server, onUpdated }) {
 
   function render() {
     const v = versions.find((x) => x.id === pack.version_id);
-    current.textContent = `${SOURCES[pack.source]} · ${pack.version_name}${v ? ` · ${LOADERS[v.loader] ?? v.loader} ${v.game_version}` : ''}`;
+    current.textContent = `${SOURCES[pack.source]} · ${pack.version_name}${v ? ` · ${softwareName(v.loader)} ${v.game_version}` : ''}`;
     const chosen = versions.find((x) => x.id === select.value);
     const stopped = STOPPED.has(status);
     updateBtn.disabled = !chosen || chosen.id === pack.version_id || !stopped;

@@ -4,18 +4,21 @@
 
 import { api } from './api.js';
 import { field, h } from './dom.js';
-import { LOADERS } from './server-actions.js';
+import { SOFTWARE, softwareName } from './server-actions.js';
 
 // versionFields builds the fields. onBusy(busy) tells when a choice is still loading (the
 // submit button should wait); onLoader(kind) runs when the type changes. initial preselects
-// a server's current game when the lists contain it.
+// a server's current game when the lists contain it, and limits the types to those the server
+// can change to.
 export function versionFields({ onBusy = () => {}, onLoader = () => {}, initial = null } = {}) {
   const loader = h('select', { class: 'input', name: 'loader' },
-    Object.entries(LOADERS).map(([value, label]) => h('option', { value }, label)));
-  if (initial?.loader in LOADERS) loader.value = initial.loader;
+    Object.entries(SOFTWARE)
+      .filter(([, sw]) => !initial || sw.family === SOFTWARE[initial.loader]?.family)
+      .map(([value, sw]) => h('option', { value }, sw.name)));
+  if (initial?.loader in SOFTWARE) loader.value = initial.loader;
   const versionSlot = h('div');
   const loaderVersion = h('select', { class: 'input', name: 'loader_version', disabled: true });
-  const loaderVersionField = field('Loader version', loaderVersion);
+  const loaderVersionField = field('Build', loaderVersion);
   loaderVersionField.hidden = true;
   const status = h('p', { class: 'text-xs text-muted', role: 'status', hidden: true });
   const root = h('div', { class: 'flex flex-col gap-4' },
@@ -36,9 +39,9 @@ export function versionFields({ onBusy = () => {}, onLoader = () => {}, initial 
   async function loadVersions() {
     const id = ++request;
     const kind = loader.value;
-    const modded = kind !== 'vanilla';
+    const pinned = Boolean(SOFTWARE[kind].pinsBuild);
     onLoader(kind);
-    loaderVersionField.hidden = !modded;
+    loaderVersionField.hidden = !pinned;
     loaderVersion.disabled = true;
     onBusy(true);
     setStatus('Loading versions…');
@@ -48,11 +51,11 @@ export function versionFields({ onBusy = () => {}, onLoader = () => {}, initial 
       const select = h('select', { class: 'input', name: 'version' });
       options(select, versions, (v) => (v === 'LATEST' ? 'Latest release (updates on restart)' : v));
       if (versions.includes(wanted('version'))) select.value = wanted('version');
-      if (modded) select.addEventListener('change', () => loadLoaderVersions(select.value));
+      if (pinned) select.addEventListener('change', () => loadLoaderVersions(select.value));
       select.addEventListener('change', () => root.dispatchEvent(new Event('change', { bubbles: true })));
       versionSlot.replaceChildren(field('Minecraft version', select));
-      if (modded) {
-        if (!versions.length) throw new Error(`No ${LOADERS[kind]} versions are available.`);
+      if (pinned) {
+        if (!versions.length) throw new Error(`No ${softwareName(kind)} versions are available.`);
         await loadLoaderVersions(select.value, id);
       } else {
         setStatus('');
@@ -60,9 +63,9 @@ export function versionFields({ onBusy = () => {}, onLoader = () => {}, initial 
       }
     } catch (err) {
       if (id !== request) return;
-      if (modded) {
+      if (pinned) {
         versionSlot.replaceChildren();
-        setStatus(`Could not load ${LOADERS[kind]} versions: ${err.message}`);
+        setStatus(`Could not load ${softwareName(kind)} versions: ${err.message}`);
         return;
       }
       // Vanilla does not need the list: the game image resolves the version itself.
@@ -76,7 +79,7 @@ export function versionFields({ onBusy = () => {}, onLoader = () => {}, initial 
   async function loadLoaderVersions(mc, id = ++request) {
     loaderVersion.disabled = true;
     onBusy(true);
-    setStatus('Loading loader versions…');
+    setStatus('Loading builds…');
     try {
       const lv = await api('GET', `/installers/${loader.value}/versions/${encodeURIComponent(mc)}`);
       if (id !== request) return;
@@ -88,7 +91,7 @@ export function versionFields({ onBusy = () => {}, onLoader = () => {}, initial 
       setStatus('');
       root.dispatchEvent(new Event('change', { bubbles: true }));
     } catch (err) {
-      if (id === request) setStatus(`Could not load loader versions: ${err.message}`);
+      if (id === request) setStatus(`Could not load the builds: ${err.message}`);
     }
   }
 

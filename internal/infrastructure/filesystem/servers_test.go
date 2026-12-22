@@ -17,11 +17,11 @@ func TestServerDirsLifecycle(t *testing.T) {
 	d := NewServerDirs(root, backups, os.Getuid(), os.Getgid())
 	d.now = func() time.Time { return time.Unix(100, 0) }
 
-	path, err := d.Create(id)
+	path, err := d.Create(id, map[string]string{"seed.toml": "a = 1\n"})
 	if err != nil || path != filepath.Join(root, id) {
 		t.Fatalf("Create = %q, %v", path, err)
 	}
-	if _, err := d.Create(id); err == nil {
+	if _, err := d.Create(id, map[string]string{"seed.toml": "a = 1\n"}); err == nil {
 		t.Fatal("creating an existing directory must fail")
 	}
 	if err := os.WriteFile(filepath.Join(path, "level.dat"), []byte("x"), 0o600); err != nil {
@@ -47,7 +47,7 @@ func TestServerDirsLifecycle(t *testing.T) {
 		t.Fatalf("archiving a missing directory: %v", err)
 	}
 
-	if _, err := d.Create(id); err != nil {
+	if _, err := d.Create(id, map[string]string{"seed.toml": "a = 1\n"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Dir(backup), 0o750); err != nil {
@@ -69,7 +69,7 @@ func TestServerDirsLifecycle(t *testing.T) {
 func TestServerDirsRejectInvalidIDs(t *testing.T) {
 	d := NewServerDirs(t.TempDir(), t.TempDir(), os.Getuid(), os.Getgid())
 	for _, bad := range []string{"", "..", "../etc", "abcdefghijklmnopqrstuvwxyz", id + "/x"} {
-		if _, err := d.Create(bad); err == nil {
+		if _, err := d.Create(bad, map[string]string{"seed.toml": "a = 1\n"}); err == nil {
 			t.Errorf("Create(%q) succeeded", bad)
 		}
 		if err := d.Remove(bad); err == nil {
@@ -112,7 +112,7 @@ func TestServerDirsPaused(t *testing.T) {
 	}
 
 	paused(false) // no servers directory yet
-	path, err := d.Create(id)
+	path, err := d.Create(id, map[string]string{"seed.toml": "a = 1\n"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,5 +145,30 @@ func TestServerDirsPaused(t *testing.T) {
 
 	if _, err := d.Paused("../x"); err == nil {
 		t.Fatal("an invalid id must be refused")
+	}
+}
+
+func TestServerDirsCreateSubdirectory(t *testing.T) {
+	root := t.TempDir()
+	d := NewServerDirs(root, t.TempDir(), os.Getuid(), os.Getgid())
+	path, err := d.Create(id, map[string]string{"data/a.json": "[]", "data/b.json": "{}", "c.toml": ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(path, "data", "b.json")); err != nil || string(b) != "{}" {
+		t.Fatalf("b.json = %q, %v", b, err)
+	}
+	if info, err := os.Stat(filepath.Join(path, "data")); err != nil || info.Mode().Perm()&0o007 != 0 {
+		t.Fatalf("data: %v, %v", info, err)
+	}
+	// A failed write leaves nothing behind.
+	if err := d.Remove(id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Create(id, map[string]string{"a/b/too-deep": ""}); err == nil {
+		t.Fatal("two levels must fail")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("left behind: %v", err)
 	}
 }

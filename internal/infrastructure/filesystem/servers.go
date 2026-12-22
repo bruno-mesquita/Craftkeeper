@@ -31,9 +31,10 @@ func NewServerDirs(root, backups string, uid, gid int) *ServerDirs {
 	return &ServerDirs{root: root, backups: backups, uid: uid, gid: gid, now: time.Now}
 }
 
-// Create makes the data directory of a server, owned by the container user, and returns its
-// absolute host path.
-func (d *ServerDirs) Create(id string) (string, error) {
+// Create makes the data directory of a server with its initial files (relative path →
+// content, at most one directory deep), all
+// owned by the container user, and returns its absolute host path.
+func (d *ServerDirs) Create(id string, files map[string]string) (string, error) {
 	if !domain.ValidServerID(id) {
 		return "", fmt.Errorf("filesystem: invalid server id %q", id)
 	}
@@ -49,21 +50,37 @@ func (d *ServerDirs) Create(id string) (string, error) {
 		os.Remove(path)
 		return "", fmt.Errorf("filesystem: %w", err)
 	}
-	marker := filepath.Join(path, domain.ModpackSupportedFile)
-	f, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
-	if err != nil {
-		os.RemoveAll(path)
-		return "", fmt.Errorf("filesystem: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		os.RemoveAll(path)
-		return "", fmt.Errorf("filesystem: %w", err)
-	}
-	if err := os.Lchown(marker, d.uid, d.gid); err != nil {
-		os.RemoveAll(path)
-		return "", fmt.Errorf("filesystem: %w", err)
+	for name, content := range files {
+		if err := d.writeNew(filepath.Join(path, name), content); err != nil {
+			os.RemoveAll(path)
+			return "", fmt.Errorf("filesystem: %w", err)
+		}
 	}
 	return path, nil
+}
+
+// writeNew creates a file, and its directory when missing, owned by the container user.
+func (d *ServerDirs) writeNew(path, content string) error {
+	dir := filepath.Dir(path)
+	if err := os.Mkdir(dir, 0o750); err == nil {
+		if err := os.Lchown(dir, d.uid, d.gid); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(content)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Lchown(path, d.uid, d.gid)
 }
 
 // Path is the absolute host path of an existing server's data directory.

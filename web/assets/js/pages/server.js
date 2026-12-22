@@ -9,6 +9,7 @@ import { bytes, percent } from '../format.js';
 import { mountActivity } from '../activity.js';
 import { mountBackupManager } from '../backup-manager.js';
 import { mountFileManager } from '../file-manager.js';
+import { configFor } from '../config-files.js';
 import { mountIconManager, serverIcon } from '../icon-manager.js';
 import { mountModManager } from '../mod-manager.js';
 import { mountModpackCard } from '../modpack-browser.js';
@@ -18,7 +19,7 @@ import { mountPropertiesManager } from '../properties-manager.js';
 import { mountResourcesManager } from '../resources-manager.js';
 import { mountWorldManager } from '../world-manager.js';
 import { addressCopy } from '../server-address.js';
-import { ACTIONS, ACTIVE, confirmAction, gameVersion, lifecycleActions, runAction, statusBadge } from '../server-actions.js';
+import { ACTIONS, ACTIVE, SOFTWARE, confirmAction, gameVersion, lifecycleActions, runAction, statusBadge } from '../server-actions.js';
 import * as ws from '../ws.js';
 
 const MAX_LINES = 2000; // older lines are dropped from the page (the server keeps the log)
@@ -144,15 +145,15 @@ export function mount(root, { param: id }) {
     } else if (name === 'players') {
       players.refresh();
     }
-    if (name === 'properties' && !properties) {
+    if (name === 'properties' && !properties && server) {
       const iconRoot = h('div');
       const formRoot = h('div');
       propertiesPanel.replaceChildren(iconRoot, formRoot);
       icon = mountIconManager(iconRoot, { id, onRestart: () => act('restart'), onChange: headerIcon.reload });
-      properties = mountPropertiesManager(formRoot, { id, onRestart: () => act('restart') });
+      properties = mountPropertiesManager(formRoot, { id, config: configFor(server.loader), onRestart: () => act('restart') });
       icon.setRunning(Boolean(server && ACTIVE.has(server.status)));
       properties.setRunning(Boolean(server && ACTIVE.has(server.status)));
-    } else if (name === 'properties') {
+    } else if (name === 'properties' && properties) {
       icon.refresh();
       properties.refresh();
     }
@@ -256,11 +257,12 @@ export function mount(root, { param: id }) {
     icon?.setRunning(ACTIVE.has(server.status));
     resources?.setServer(server);
     world?.setServer(server);
-    // Vanilla has no mod loader (a modpack server is explained inside the tab).
-    tabButtons.mods.hidden = server.loader === 'vanilla';
+    // Only for software with a mod loader (a modpack server is explained inside the tab).
+    tabButtons.mods.hidden = !SOFTWARE[server.loader]?.mods;
     tabButtons.mods.textContent = server.modpack ? 'Modpack' : 'Mods';
     if (tabButtons.mods.hidden && !modsPanel.hidden) showTab('console');
     mods?.setStatus(server.status);
+    if (!properties && !propertiesPanel.hidden) showTab('properties'); // opened before the server was known
   }
 
   // mountMods shows the server's catalog modpack, whose version can be changed, or its mods.
