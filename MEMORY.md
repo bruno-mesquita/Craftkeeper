@@ -643,5 +643,8 @@ Plano: `~/.claude/plans/vamos-add-um-lugar-expressive-waffle-of-f05f9b11-223e-40
   op/whitelist/ban, lista de bans lida, regiões `.mca` gravadas, parada em 0,2 s, 38–67 MB de RAM sem jogadores.
   Revisão com `craftkeeper-reviewer`: 4 bugs e 2 lacunas, corrigidos. O editor TOML do frontend foi testado só com um
   script avulso (o projeto não tem testes de JS no repositório).
-- **Não verificado ao vivo:** deploy; criar um Pumpkin pelo painel (Servers → New server → Pumpkin) e entrar com um cliente
-  26.4; backup com o jogo rodando pelo painel; importar um mundo vanilla; consumo com jogadores.
+- **Verificado de verdade (2026-12-22):** deploy no ar (binário com as correções finais; rotulado `3a5beef-dirty` porque foi
+  feito antes dos commits), sem erros no log e sem interromper o servidor que estava ligado. Servidor Pumpkin criado pelo
+  painel: saudável, política D21 conferida no `docker inspect`, um jogador entrou e saiu; ~300 MB de RAM depois da visita.
+- **Não verificado ao vivo:** backup com o jogo rodando pelo painel (aba Backups → criar, deve terminar sem erro); importar
+  um mundo vanilla; consumo com vários jogadores.
