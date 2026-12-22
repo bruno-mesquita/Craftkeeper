@@ -59,9 +59,9 @@ Go **não** está instalado no host. Tudo roda em container pinado via `Makefile
 Rode os alvos Go direto, sem `sudo`. O `LOG=` é necessário porque `.cache/last-run.log` fica com
 dono root depois de um `sudo make …` do usuário, e aí o alvo falha no `tee`. Se o usuário disser
 que rodou o check, a saída está em `.cache/last-run.log`; a do deploy, em `.cache/deploy.log`.
-`make check` não olha JavaScript: usar `node --check` nos arquivos alterados.
+`make check` não olha JavaScript: usar `node --check` nos arquivos alterados e a skill `verify-ui`.
 
-Para ver a UI/API numa instância isolada (sem Docker: com o socket real, os servidores de produção
+Para testar a UI, usar a skill `verify-ui`. Instância isolada manual (sem Docker: com o socket real, os servidores de produção
 apareceriam como órfãos removíveis, D47):
 `DATA_DIR=$(mktemp -d) LISTEN=127.0.0.1:8099 DOCKER_SOCKET=/nonexistent ./bin/craftkeeper`
 
@@ -158,4 +158,5 @@ de prometer números.
 
 - `craftkeeper-feature` — tudo o que cada tipo de mudança arrasta junto (rota, migration, audit, config, UI). Usar em toda feature.
 - `diagnose-game-server` — investigar em produção, só leitura, servidor que caiu, reiniciou, travou ou não conecta.
+- `verify-ui` — abrir o painel num navegador headless, isolado da produção, e conferir telas e erros. Usar em toda mudança em `web/`.
 - Agente `craftkeeper-reviewer` — revisão só leitura do diff contra as regras deste arquivo. Oferecer antes do commit de mudança que toque segurança, Docker, arquivos ou contratos.

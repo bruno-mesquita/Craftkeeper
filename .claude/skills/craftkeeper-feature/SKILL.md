@@ -40,7 +40,7 @@ make check LOG=.cache/claude-check.log
 find web/assets/js -name '*.js' -print0 | xargs -0 -n1 node --check   # if JS changed
 ```
 
-`make check` does not look at JavaScript. New concurrency also deserves `go test -race` on its
+`make check` does not look at JavaScript. If the UI changed, use the `verify-ui` skill. New concurrency also deserves `go test -race` on its
 package (needs `CGO_ENABLED=1`, which the Makefile turns off).
 
 ## Record it in MEMORY.md
