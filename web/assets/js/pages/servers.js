@@ -33,7 +33,7 @@ export function mount(root) {
       h('h1', null, 'Servers'),
       h('button', { class: 'btn btn-primary', type: 'button', onclick: () => createDialog() }, 'New server')),
     notice,
-    h('section', { class: 'card overflow-x-auto' },
+    h('section', { class: 'card relative overflow-x-auto' },
       h('table', { class: 'w-full text-left' },
         h('thead', { class: 'text-xs text-muted' },
           h('tr', null, ['Name', 'Status', 'Address', 'Limits', 'Usage', h('span', { class: 'sr-only' }, 'Actions')]
